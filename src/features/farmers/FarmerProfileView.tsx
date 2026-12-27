@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { Trash2 } from "lucide-react";
 import {
   DetailHeader,
@@ -13,7 +12,7 @@ import {
 import { useLanguage } from "@/context/LanguageContext";
 import { useText } from "@/hooks/useText";
 import { useMoney } from "@/features/settings/hooks/useMoney";
-import { formatDate, formatServiceType, parseArea, type LatLng } from "@/utils";
+import { formatDate, formatServiceType } from "@/utils";
 import type { TabId } from "@/types";
 import {
   useGetFarmerByIdQuery,
@@ -109,10 +108,9 @@ export function FarmerProfileView({ farmerId, onBack, onDelete, onOpen }: Farmer
                   <button
                     type="button"
                     onClick={() => onOpen("fields", f.id ?? f.fieldId)}
-                    className="w-full h-full flex items-center gap-3 p-3 text-left border border-slate-200 rounded-lg hover:border-slate-400"
+                    className="w-full h-full px-4 py-3 text-left border border-slate-200 rounded-lg hover:border-slate-400"
                   >
-                    <FieldOutline area={f.locationCoordinates} />
-                    <span className="min-w-0">
+                    <span className="block min-w-0">
                       <span className="block text-sm font-medium text-slate-900 truncate">
                         {f.fieldName}
                       </span>
@@ -206,42 +204,6 @@ export function FarmerProfileView({ farmerId, onBack, onDelete, onOpen }: Farmer
         )}
       </Panel>
     </div>
-  );
-}
-
-/** The real shape of the field, drawn from its boundary */
-function FieldOutline({ area }: { area: unknown }) {
-  const points = useMemo(() => {
-    const polygon = parseArea(area)?.polygon ?? [];
-    if (polygon.length < 3) return null;
-    const lats = polygon.map((p) => p[0]);
-    const lngs = polygon.map((p) => p[1]);
-    const minLat = Math.min(...lats);
-    const minLng = Math.min(...lngs);
-    const height = Math.max(...lats) - minLat;
-    const width = Math.max(...lngs) - minLng;
-    const size = Math.max(width, height) || 1;
-    const place = ([lat, lng]: LatLng) => {
-      const x = 4 + (32 * (lng - minLng + (size - width) / 2)) / size;
-      const y = 36 - (32 * (lat - minLat + (size - height) / 2)) / size;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    };
-    return polygon.map(place).join(" ");
-  }, [area]);
-
-  return (
-    <svg viewBox="0 0 40 40" className="w-11 h-11 shrink-0 bg-slate-50 rounded" aria-hidden="true">
-      {points ? (
-        <polygon
-          points={points}
-          className="fill-emerald-100 stroke-emerald-700"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        />
-      ) : (
-        <circle cx="20" cy="20" r="4" className="fill-emerald-700" />
-      )}
-    </svg>
   );
 }
 
