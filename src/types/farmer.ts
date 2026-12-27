@@ -42,16 +42,17 @@ export interface FarmerQueryParams {
   sortOrder?: "asc" | "desc";
 }
 
-export interface FarmerField {
-  id: string | number;
-  name: string;
-  size: string;
-  notes?: string;
+export interface FarmerDetail extends ApiFarmerItem {
+  stats?: { totalFields?: number; totalArea?: number; totalServiceRequests?: number };
 }
 
-export interface FarmerServiceHistory {
-  date: string;
-  field: string;
-  service: string;
-  amount: string;
+/** One row of GET /farmers/:id/services */
+export interface FarmerServiceItem {
+  requestId: number;
+  requestCode: string;
+  fieldName: string;
+  serviceType: string;
+  preferredDate: string;
+  status: string;
+  estimatedCost: number;
 }

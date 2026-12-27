@@ -1,89 +1,205 @@
-import { PageHeader, FilterPills, TableToolbar, RefreshButton } from "@/components/common";
-import { usePayments, paymentFilterTabs } from "./hooks/usePayments";
-import { PaymentsMetricsRow } from "./components/PaymentsMetricsRow";
-import { TransactionsTable } from "./components/TransactionsTable";
+import {
+  Button,
+  EmptyState,
+  ErrorBanner,
+  FilterPills,
+  PageHeader,
+  Panel,
+  RefreshButton,
+  SkeletonRows,
+  StatStrip,
+  StatusBadge,
+  TableToolbar,
+} from "@/components/common";
 import { useLanguage } from "@/context/LanguageContext";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { useText } from "@/hooks/useText";
+import { downloadCsv, formatDate } from "@/utils";
+import { useMoney } from "@/features/settings/hooks/useMoney";
+import type { TabId } from "@/types";
+import { usePayments, type PaymentFilter } from "./hooks/usePayments";
 
-export function PaymentsView() {
-  const { dict, isSinhala } = useLanguage();
-  const {
-    transactions,
-    totalCount,
-    metrics,
-    activeFilter,
-    setActiveFilter,
-    searchQuery,
-    setSearchQuery,
-    isLoading,
-    isFetching,
-    isError,
-    refetch,
-  } = usePayments();
+export function PaymentsView({ onOpen }: { onOpen: (tab: TabId, id?: number) => void }) {
+  const { dict } = useLanguage();
+  const t = useText();
+  const { money, withCurrency } = useMoney();
+  const state = usePayments();
+  const { totals, payments } = state;
+
+  const filterLabels: Record<PaymentFilter, string> = {
+    ALL: dict.common.all,
+    NOT_BILLED: t("Not billed", "බිල් කර නැත"),
+    PENDING: t("Pending", "පොරොත්තු"),
+    COMPLETED: t("Paid", "ගෙවා ඇත"),
+    FAILED: t("Failed", "අසාර්ථක"),
+    REFUNDED: t("Refunded", "ආපසු ගෙවූ"),
+    CANCELLED: t("Cancelled", "අවලංගු කළ"),
+  };
+  const payoutLabels = {
+    UNSETTLED: t("Not paid yet", "තවම ගෙවා නැත"),
+    QUEUED: t("Queued", "පෝලිමේ"),
+    SETTLED: t("Paid", "ගෙවා ඇත"),
+  };
+
+  const exportCsv = () =>
+    downloadCsv("payments", [
+      [
+        "Request",
+        "Date",
+        "Farmer",
+        withCurrency("Amount"),
+        "Billed",
+        "Payment",
+        "Pilot",
+        withCurrency("Pilot payout"),
+        "Payout",
+      ],
+      ...payments.map((p) => [
+        p.requestCode,
+        p.date.slice(0, 10),
+        p.farmer,
+        p.amount,
+        p.isEstimate ? "No" : "Yes",
+        p.status,
+        p.pilot,
+        p.payout,
+        p.payoutStatus,
+      ]),
+    ]);
 
   return (
-    <div className={`space-y-6 font-sans animate-in fade-in duration-300 ${isSinhala ? "font-sinhala" : ""}`}>
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <PageHeader
-          title={dict.admin.payments.title || (isSinhala ? "ගෙවීම් සහ ඉන්වොයිස්" : "Payments & Invoices")}
-          description={dict.admin.payments.description || (isSinhala ? "ගොවි සේවා බිල්පත්, නියමු ගෙවීම් ලෙජර සහ ගිණුම් තත්ත්වය" : "Farmer service billing, pilot payout ledgers, and dynamic accounts status")}
-        />
-
-        <RefreshButton
-          onRefresh={() => refetch()}
-          isLoading={isLoading}
-          isFetching={isFetching}
-          label={isSinhala ? "ලෙජර සමමුහුර්ත කරන්න" : "Sync Ledgers"}
-          title={isSinhala ? "ලෙජර සහ ගනුදෙනු දත්ත යාවත්කාලීන කරන්න" : "Refresh ledger and transactions data"}
-          className="self-start sm:self-auto"
-        />
-      </div>
-
-      {isError && (
-        <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-          <span>
-            {isSinhala
-              ? "දැනුම්දීම: පසුපස සේවාදායකයෙන් ලෙජර් සටහන් සෘජුවම සමමුහුර්ත කළ නොහැක."
-              : "Notice: Unable to sync ledger entries directly from backend server."}
-          </span>
-        </div>
-      )}
-
-      {/* Top 3 Metric Cards */}
-      <PaymentsMetricsRow metrics={metrics} />
-
-      {/* Pills & Search */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-2">
-        <FilterPills items={paymentFilterTabs} active={activeFilter} onChange={setActiveFilter} />
-
-        <TableToolbar
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          searchPlaceholder={isSinhala ? "හැඳුනුම්පත, පාර්ශ්වය හෝ මුදල අනුව සොයන්න..." : "Search by ID, party, or amount..."}
-        />
-      </div>
-
-      {/* Main Transactions Table */}
-      {isLoading ? (
-        <div className="p-12 text-center bg-white border border-slate-200/80 rounded-2xl text-xs text-slate-400">
-          <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-emerald-500" />
-          {isSinhala ? "ගනුදෙනු සහ ගෙවීම් ලෙජර පූරණය වෙමින්..." : "Loading transactions & payout ledgers..."}
-        </div>
-      ) : (
-        <TransactionsTable transactions={transactions} />
-      )}
-
-      <div className="text-xs text-slate-400 font-normal">
-        {isSinhala ? (
+    <div className="space-y-6">
+      <PageHeader
+        title={dict.admin.tabs.payments}
+        actions={
           <>
-            ලෙජර් සටහන් <span className="font-semibold text-slate-700">{totalCount}</span> න්{" "}
-            <span className="font-semibold text-slate-700">{transactions.length}</span> ක් පෙන්වයි
+            <RefreshButton
+              onRefresh={state.refetch}
+              isFetching={state.isFetching}
+              label={dict.common.refresh}
+            />
+            <Button disabled={payments.length === 0} onClick={exportCsv}>
+              CSV
+            </Button>
           </>
+        }
+      />
+      {state.isError && (
+        <ErrorBanner
+          message={t("Payments could not be loaded.", "ගෙවීම් පූරණය කළ නොහැකි විය.")}
+          onRetry={state.refetch}
+        />
+      )}
+      {!state.hasFailed && (
+        <StatStrip
+          isLoading={state.isLoading}
+          items={[
+            { label: t("Received", "ලැබුණු"), value: money(totals.received) },
+            { label: t("Awaiting payment", "ලැබිය යුතු"), value: money(totals.awaiting) },
+            { label: t("Paid to pilots", "නියමුවන්ට ගෙවූ"), value: money(totals.paidToPilots) },
+            {
+              label: t("Owed to pilots", "නියමුවන්ට ගෙවිය යුතු"),
+              value: money(totals.owedToPilots),
+            },
+          ]}
+        />
+      )}
+      {state.missing > 0 && (
+        <p className="!mt-2 text-[13px] text-slate-500">
+          {t(
+            `Based on the latest 100 requests. ${state.missing} older ones are not included.`,
+            `නවතම ඉල්ලීම් 100 මත පදනම්ව. පැරණි ඉල්ලීම් ${state.missing} ඇතුළත් නොවේ.`,
+          )}
+        </p>
+      )}
+      <Panel flush>
+        <TableToolbar
+          searchQuery={state.searchQuery}
+          onSearchChange={state.setSearchQuery}
+          searchPlaceholder={t("Request, farmer or pilot", "ඉල්ලීම, ගොවියා හෝ නියමුවා")}
+        >
+          <FilterPills
+            items={state.filters}
+            formatLabel={(f) => filterLabels[f]}
+            active={state.filter}
+            onChange={state.setFilter}
+            counts={state.isLoading || state.hasFailed ? undefined : totals.counts}
+          />
+        </TableToolbar>
+        {!state.isLoading && payments.length === 0 ? (
+          !state.isError && <EmptyState title={t("No payments found", "ගෙවීම් හමු නොවීය")} />
         ) : (
-          <>Showing {transactions.length} of {totalCount} ledger entries</>
+          <div className="overflow-x-auto">
+            <table className="data-table min-w-[820px]" aria-busy={state.isLoading}>
+              <thead>
+                <tr>
+                  <th>{t("Request", "ඉල්ලීම")}</th>
+                  <th>{dict.common.date}</th>
+                  <th>{dict.admin.requests.farmer}</th>
+                  <th className="!text-right">{t("Amount", "මුදල")}</th>
+                  <th>{dict.admin.requests.pilot}</th>
+                  <th className="!text-right">{t("Pilot payout", "නියමු ගෙවීම")}</th>
+                  <th>{dict.common.status}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {state.isLoading ? (
+                  <SkeletonRows rows={8} cols={7} />
+                ) : (
+                  payments.map((p) => {
+                    const amountTone =
+                      p.status === "CANCELLED" ? "text-slate-400 line-through" : "";
+                    return (
+                      <tr
+                        key={p.requestId}
+                        className="is-link"
+                        onClick={() => onOpen("requests", p.requestId)}
+                      >
+                        <td>
+                          <button
+                            type="button"
+                            className="font-medium text-slate-900 whitespace-nowrap hover:underline"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpen("requests", p.requestId);
+                            }}
+                          >
+                            {p.requestCode}
+                          </button>
+                        </td>
+                        <td className="whitespace-nowrap">{formatDate(p.date)}</td>
+                        <td>{p.farmer || "–"}</td>
+                        <td className={`!text-right whitespace-nowrap ${amountTone}`}>
+                          {money(p.amount)}
+                          {p.isEstimate && p.status !== "CANCELLED" && (
+                            <div className="text-[13px] text-slate-500">
+                              {t("Estimate", "ඇස්තමේන්තුව")}
+                            </div>
+                          )}
+                        </td>
+                        <td>{p.pilot ?? "–"}</td>
+                        <td className="!text-right whitespace-nowrap">
+                          {money(p.payout)}
+                          {p.payoutStatus && (
+                            <div className="text-[13px] text-slate-500">
+                              {payoutLabels[p.payoutStatus]}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <StatusBadge
+                            status={p.status === "COMPLETED" ? "Paid" : p.status}
+                            variant={p.status === "CANCELLED" ? "slate" : "auto"}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         )}
-      </div>
+      </Panel>
     </div>
   );
 }

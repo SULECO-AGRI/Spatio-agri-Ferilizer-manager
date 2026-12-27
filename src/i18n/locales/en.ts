@@ -80,7 +80,8 @@ export const en: TranslationDictionary = {
   workflow: {
     badge: "HOW IT WORKS",
     heading: "From aerial survey to precision dispersion",
-    subtitle: "A unified spatial pipeline designed for agricultural drone operators and farm managers.",
+    subtitle:
+      "A unified spatial pipeline designed for agricultural drone operators and farm managers.",
     steps: {
       step1Title: "Multispectral Flight",
       step1Desc: "Autonomous drone sweeps capture NDVI & NDRE canopy health index maps.",
@@ -96,17 +97,17 @@ export const en: TranslationDictionary = {
     title: "Admin Portal",
     tabs: {
       dashboard: "Dashboard",
-      requests: "Service Requests",
-      pilots: "Pilot Management",
+      requests: "Requests",
+      pilots: "Pilots",
       farmers: "Farmers",
       fields: "Fields",
       reports: "Reports",
       payments: "Payments",
       settings: "Settings",
-      profile: "User Profile",
+      profile: "Profile",
     },
     topbar: {
-      searchPlaceholder: "Search requests, pilots, farmers...",
+      searchPlaceholder: "Search",
       onlinePilots: "Online",
       activeMissions: "Active",
       operations: "Operations",

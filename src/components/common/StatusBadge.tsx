@@ -11,46 +11,52 @@ export interface StatusBadgeProps {
   className?: string;
 }
 
-const variantStyles: Record<BadgeVariant, string> = {
-  emerald: "bg-emerald-50 text-emerald-600 border-emerald-100",
-  amber: "bg-amber-50 text-amber-600 border-amber-100",
-  rose: "bg-rose-50 text-rose-600 border-rose-100",
-  blue: "bg-blue-50 text-blue-600 border-blue-100",
-  slate: "bg-slate-50 text-slate-500 border-slate-200",
-  indigo: "bg-indigo-50 text-indigo-600 border-indigo-100",
+const dotStyles: Record<BadgeVariant, string> = {
+  emerald: "bg-(--st-progress)",
+  amber: "bg-(--st-pending)",
+  rose: "bg-(--st-cancelled)",
+  blue: "bg-(--st-assigned)",
+  slate: "bg-(--st-done)",
+  indigo: "bg-(--st-assigned)",
 };
 
-const dotStyles: Record<BadgeVariant, string> = {
-  emerald: "bg-emerald-500",
-  amber: "bg-amber-500",
-  rose: "bg-rose-500",
-  blue: "bg-blue-500",
-  slate: "bg-slate-400",
-  indigo: "bg-indigo-500",
+const tone = {
+  progress: "text-(--st-progress) bg-[color-mix(in_srgb,var(--st-progress)_10%,white)]",
+  pending: "text-(--st-pending) bg-[color-mix(in_srgb,var(--st-pending)_10%,white)]",
+  cancelled: "text-(--st-cancelled) bg-[color-mix(in_srgb,var(--st-cancelled)_8%,white)]",
+  assigned: "text-(--st-assigned) bg-[color-mix(in_srgb,var(--st-assigned)_9%,white)]",
+  done: "text-slate-600 bg-slate-100",
+};
+const toneStyles: Record<BadgeVariant, string> = {
+  emerald: tone.progress,
+  amber: tone.pending,
+  rose: tone.cancelled,
+  blue: tone.assigned,
+  slate: tone.done,
+  indigo: tone.assigned,
 };
 
 function inferVariant(status: string): BadgeVariant {
   const s = status.toLowerCase();
   if (
     s === "paid" ||
-    s === "completed" ||
+    s === "settled" ||
     s === "available" ||
     s === "low risk" ||
     s === "approved" ||
     s === "active" ||
     s === "ready" ||
-    s === "done"
+    s === "in progress" ||
+    s === "in_progress"
   ) {
     return "emerald";
   }
   if (
     s === "pending" ||
-    s === "pending review" ||
+    s === "queued" ||
     s === "busy" ||
     s === "medium" ||
     s === "medium risk" ||
-    s === "in progress" ||
-    s === "in_progress" ||
     s === "on_mission" ||
     s === "on mission"
   ) {
@@ -58,7 +64,7 @@ function inferVariant(status: string): BadgeVariant {
   }
   if (
     s === "high" ||
-    s === "high risk" ||
+    s === "critical" ||
     s === "overdue" ||
     s === "cancelled" ||
     s === "rejected" ||
@@ -98,6 +104,10 @@ const sinhalaStatusMap: Record<string, string> = {
   Cancelled: "අවලංගු කළ",
   PAID: "ගෙවා ඇත",
   Paid: "ගෙවා ඇත",
+  NOT_BILLED: "බිල් කර නැත",
+  REFUNDED: "ආපසු ගෙවූ",
+  REJECTED: "ප්‍රතික්ෂේප කළ",
+  CRITICAL: "හදිසි",
   FAILED: "අසාර්ථක",
   Failed: "අසාර්ථක",
   HIGH: "ඉහළ",
@@ -122,35 +132,30 @@ function formatStatusText(status: string, isSinhala: boolean): string {
   if (isSinhala && sinhalaStatusMap[status]) {
     return sinhalaStatusMap[status];
   }
-  if (status === "ACTIVE") return "Active";
-  if (status === "INACTIVE") return "Inactive";
-  if (status === "ON_MISSION") return "On Mission";
-  if (status === "SUSPENDED") return "Suspended";
-  if (status === "IN_PROGRESS") return "In Progress";
-  return status;
+  // "IN_PROGRESS" -> "In progress"
+  const text = status.replace(/_/g, " ").toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export const StatusBadge = memo(function StatusBadge({
   status,
   variant = "auto",
   size = "sm",
-  dot = false,
   className = "",
 }: StatusBadgeProps) {
   const { isSinhala } = useLanguage();
   const resolvedVariant = variant === "auto" ? inferVariant(status) : variant;
-  const style = variantStyles[resolvedVariant];
-  const sizeStyle = size === "sm" ? "px-2.5 py-0.5 text-[10px]" : "px-3 py-1 text-xs";
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full font-normal border transition-colors ${style} ${sizeStyle} ${className}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 h-6 rounded-full font-medium whitespace-nowrap ${toneStyles[resolvedVariant]} ${
+        size === "sm" ? "text-[13px]" : "text-sm"
+      } ${className}`}
     >
-      {dot && <span className={`w-1.5 h-1.5 rounded-full ${dotStyles[resolvedVariant]}`} />}
-      <span>{formatStatusText(status, isSinhala)}</span>
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotStyles[resolvedVariant]}`} />
+      {formatStatusText(status, isSinhala)}
     </span>
   );
 });
 
 export default StatusBadge;
-

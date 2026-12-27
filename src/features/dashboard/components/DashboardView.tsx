@@ -1,78 +1,213 @@
-import { memo } from "react";
-import { PageHeader, MetricCard } from "@/components/common";
-import { QuickActions } from "@/components/layout";
-import { RecentActivity } from "./RecentActivity";
-import { ScheduleTable } from "./ScheduleTable";
-import { LiveMissionMap } from "./LiveMissionMap";
-import { useDashboardStats } from "../hooks/useDashboardStats";
+import { useCallback, useState } from "react";
+import { ErrorBanner, PageHeader, RefreshButton, Toast, type ToastData } from "@/components/common";
 import { useLanguage } from "@/context/LanguageContext";
-import type { TabId } from "@/types";
+import { useText } from "@/hooks/useText";
+import { useMoney } from "@/features/settings/hooks/useMoney";
+import { AssignPilotModal } from "@/features/requests/components/AssignPilotModal";
+import type { ApiServiceRequestItem, TabId } from "@/types";
+import { useDashboardCharts } from "../hooks/useDashboardCharts";
+import { useOperations } from "../hooks/useOperations";
+import { AssetCharts, JobCharts } from "./DashboardCharts";
+import { KpiCards, type Kpi } from "./KpiCards";
+import { OperationsMap } from "./OperationsMap";
+import { DispatchQueue } from "./DispatchQueue";
+import { ScheduleBoard } from "./ScheduleBoard";
 
-interface DashboardViewProps {
-  onNavigate?: (tab: TabId) => void;
-}
+export function DashboardView({ onOpen }: { onOpen: (tab: TabId, id?: number) => void }) {
+  const { dict } = useLanguage();
+  const t = useText();
+  const { money } = useMoney();
+  const ops = useOperations();
+  const charts = useDashboardCharts();
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [assigning, setAssigning] = useState<ApiServiceRequestItem | null>(null);
+  const [toast, setToast] = useState<ToastData | null>(null);
 
-export const DashboardView = memo(function DashboardView({ onNavigate }: DashboardViewProps) {
-  const { metrics, isLoading } = useDashboardStats();
-  const { dict, isSinhala } = useLanguage();
+  const refetch = () => Promise.all([ops.refetch(), charts.refetch()]);
+  const openRequest = useCallback((id: number) => onOpen("requests", id), [onOpen]);
+  const activePilots = ops.pilots.filter((p) => p.status === "ACTIVE").length;
 
-  const todayStr = new Date().toLocaleDateString(isSinhala ? "si-LK" : "en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  const summary = ops.summary;
+  const growth = (value?: number) =>
+    value
+      ? {
+          note: t(
+            `${value > 0 ? "+" : ""}${value}% on last month`,
+            `පසුගිය මාසයට වඩා ${value > 0 ? "+" : ""}${value}%`,
+          ),
+          noteTone: value > 0 ? ("good" as const) : ("bad" as const),
+        }
+      : {};
+  const openJobs = ops.counts.PENDING + ops.counts.ASSIGNED + ops.counts.IN_PROGRESS;
+  const newFarmers = summary?.farmerGrowth?.newFarmersThisMonth ?? 0;
+  const onMission = ops.pilots.filter((p) => p.status === "ON_MISSION").length;
+
+  const lead = {
+    label: t("Open requests", "විවෘත ඉල්ලීම්"),
+    value: ops.jobsFailed ? "–" : openJobs,
+    isLoading: ops.isLoading,
+    onOpen: () => onOpen("requests"),
+    ...(ops.counts.PENDING > 0 && {
+      note: t(`${ops.counts.PENDING} need a pilot`, `${ops.counts.PENDING} කට නියමුවෙකු අවශ්‍යයි`),
+    }),
+    parts: [
+      {
+        label: dict.admin.requests.pending,
+        value: ops.counts.PENDING,
+        color: "var(--st-pending)",
+      },
+      {
+        label: dict.admin.requests.assigned,
+        value: ops.counts.ASSIGNED,
+        color: "var(--st-assigned)",
+      },
+      {
+        label: dict.admin.requests.inProgress,
+        value: ops.counts.IN_PROGRESS,
+        color: "var(--st-progress)",
+      },
+    ],
+  };
+  const kpis: Kpi[] = [
+    {
+      label: t("Received this month", "මෙම මාසයේ ලැබුණු මුදල"),
+      value: summary ? money(summary.revenue?.revenueThisMonth) : "–",
+      trend: charts.months.paid.map((m) => m.value),
+      isLoading: ops.isSummaryLoading,
+      onOpen: () => onOpen("payments"),
+      ...growth(summary?.revenue?.growthPercentage),
+    },
+    {
+      label: t("Done this month", "මෙම මාසයේ නිම කළ"),
+      value: summary?.completedMissions?.completedThisMonth ?? "–",
+      trend: charts.months.completed.map((m) => m.value),
+      isLoading: ops.isSummaryLoading,
+      onOpen: () => onOpen("reports"),
+      ...growth(summary?.completedMissions?.growthPercentage),
+    },
+    {
+      label: t("Active pilots", "ක්‍රියාකාරී නියමුවන්"),
+      value: ops.pilotsFailed ? "–" : activePilots,
+      isLoading: ops.isPilotsLoading,
+      onOpen: () => onOpen("pilots"),
+      note: ops.pilotsFailed
+        ? undefined
+        : t(`of ${ops.pilotTotal}`, `${ops.pilotTotal} න්`) +
+          (onMission ? t(`, ${onMission} on a mission`, `, ${onMission} මෙහෙයුමක`) : ""),
+    },
+    {
+      label: t("Farmers", "ගොවීන්"),
+      value: summary?.farmerGrowth?.totalFarmers ?? "–",
+      isLoading: ops.isSummaryLoading,
+      onOpen: () => onOpen("farmers"),
+      note: newFarmers
+        ? t(`${newFarmers} new this month`, `මෙම මාසයේ අලුත් ${newFarmers}`)
+        : undefined,
+    },
+    {
+      label: t("Fields", "බිම්"),
+      value: charts.fieldsFailed ? "–" : charts.fieldTotal,
+      isLoading: charts.isFieldsLoading,
+      onOpen: () => onOpen("fields"),
+      note:
+        charts.land.acres > 0 && !charts.isFieldsPartial
+          ? t(`${+charts.land.acres.toFixed(1)} acres`, `අක්කර ${+charts.land.acres.toFixed(1)}`)
+          : undefined,
+    },
+  ];
+
+  const jobCharts = !charts.requestsFailed && (
+    <JobCharts charts={charts} onOpenRequests={() => onOpen("requests")} />
+  );
+  const assetCharts = (
+    <AssetCharts
+      charts={charts}
+      pilots={ops.pilots}
+      isPilotsLoading={ops.isPilotsLoading}
+      pilotsFailed={ops.pilotsFailed}
+      onOpenPilot={(id) => onOpen("pilots", id)}
+    />
+  );
 
   return (
-    <div className={`space-y-6 md:space-y-8 animate-in fade-in duration-300 ${isSinhala ? "font-sinhala" : ""}`}>
-      {/* Header Title */}
+    <div className="space-y-6">
       <PageHeader
         title={dict.admin.dashboard.title}
-        description={`${dict.admin.dashboard.description} — ${todayStr}`}
+        meta={new Date().toLocaleDateString("en-GB", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+        })}
+        actions={
+          <RefreshButton
+            onRefresh={refetch}
+            isFetching={ops.isFetching || charts.isFetching}
+            label={dict.common.refresh}
+          />
+        }
       />
 
-      {/* Metrics Row: 5 Key Performance Indicators with Real Backend Data */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <MetricCard
-          title={dict.admin.dashboard.pendingRequests}
-          value={isLoading ? "..." : metrics.pendingRequests}
-          footer={dict.admin.dashboard.pendingFooter}
+      {(ops.isError || charts.requestsFailed || charts.fieldsFailed) && (
+        <ErrorBanner
+          message={t("Some data could not be loaded.", "සමහර දත්ත පූරණය කළ නොහැකි විය.")}
+          onRetry={refetch}
         />
-        <MetricCard
-          title={dict.admin.dashboard.activeMissions}
-          value={isLoading ? "..." : metrics.activeMissions}
-          footer={dict.admin.dashboard.activeFooter}
-        />
-        <MetricCard
-          title={dict.admin.dashboard.availablePilots}
-          value={isLoading ? "..." : `${metrics.availablePilots} / ${metrics.totalPilots}`}
-          footer={`${metrics.onlinePilots} ${dict.admin.dashboard.pilotsOnline}`}
-        />
-        <MetricCard
-          title={dict.admin.dashboard.totalRevenue}
-          value={isLoading ? "..." : metrics.todayRevenueFormatted}
-          trend={metrics.revenueTrend}
-        />
-        <MetricCard
-          title={dict.admin.dashboard.missionSuccessRate}
-          value={isLoading ? "..." : `${metrics.successRate}%`}
-          footer={dict.admin.dashboard.successFooter}
-        />
-      </div>
+      )}
 
-      {/* Quick Action Shortcut Ribbon */}
-      {onNavigate && <QuickActions onNavigate={onNavigate} />}
+      <KpiCards lead={lead} items={kpis} />
 
-      {/* Main Interactive Geo-Telemetry Map */}
-      <LiveMissionMap />
+      {/* Lead with the graphs that have something to show */}
+      {charts.hasRequests || charts.isRequestsLoading ? jobCharts : assetCharts}
 
-      {/* Operations Overview: Mission Schedule and Live System Feed */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <ScheduleTable recentRequests={metrics.recentRequests} />
-        <RecentActivity recentRequests={metrics.recentRequests} />
-      </div>
+      {!ops.jobsFailed && (
+        <>
+          <div className="grid xl:grid-cols-[minmax(0,1fr)_380px] gap-5 lg:gap-6">
+            <OperationsMap
+              jobs={ops.jobs}
+              counts={ops.counts}
+              pilots={ops.pilots}
+              isLoading={ops.isLoading}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              onOpenRequest={openRequest}
+              onAssign={setAssigning}
+            />
+            <DispatchQueue
+              jobs={ops.pendingJobs}
+              total={ops.counts.PENDING}
+              isLoading={ops.isLoading}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              onAssign={setAssigning}
+              onShowAll={() => onOpen("requests")}
+            />
+          </div>
+
+          <ScheduleBoard
+            jobs={ops.jobs}
+            pilots={ops.pilots}
+            isLoading={ops.isLoading || ops.isPilotsLoading}
+            onOpenRequest={openRequest}
+          />
+        </>
+      )}
+
+      {charts.hasRequests || charts.isRequestsLoading ? assetCharts : jobCharts}
+
+      <AssignPilotModal
+        isOpen={assigning !== null}
+        request={assigning}
+        onClose={() => setAssigning(null)}
+        onAssignSuccess={(request, pilot) =>
+          setToast({
+            message: t(
+              `${pilot.fullName} assigned to ${request?.requestCode ?? assigning?.requestCode ?? ""}`,
+              `${pilot.fullName} පවරන ලදී`,
+            ),
+          })
+        }
+      />
+      <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
   );
-});
-
-export default DashboardView;
-
+}

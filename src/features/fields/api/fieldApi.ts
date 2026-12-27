@@ -1,5 +1,5 @@
 import { baseApi } from "@/store/api/baseApi";
-import { normalizeField } from "@/services/fieldService";
+import { normalizeField } from "./normalizeField";
 import type {
   Field,
   FieldsListResponse,
@@ -56,6 +56,22 @@ export const fieldApi = baseApi.injectEndpoints({
           : [{ type: "Fields" as const, id: "LIST" }],
     }),
 
+    /** Every field, page by page, for the lists of crops and places */
+    getAllFields: builder.query<Field[], void>({
+      async queryFn(_arg, _api, _extra, fetchPage) {
+        const all: Field[] = [];
+        for (let page = 1, last = 1; page <= last; page++) {
+          const res = await fetchPage({ url: "/fields", params: { page, limit: 100 } });
+          if (res.error) return { error: res.error };
+          const { data } = res.data as FieldsListResponse;
+          all.push(...data.fields.map(normalizeField));
+          last = data.pagination?.totalPages ?? 1;
+        }
+        return { data: all };
+      },
+      providesTags: [{ type: "Fields" as const, id: "LIST" }],
+    }),
+
     getFieldById: builder.query<Field, number | string>({
       query: (id) => ({
         url: `/fields/${id}`,
@@ -101,27 +117,23 @@ export const fieldApi = baseApi.injectEndpoints({
               if (key.startsWith("getFields(")) {
                 const originalArgs = apiState.queries[key]?.originalArgs;
                 dispatch(
-                  fieldApi.util.updateQueryData(
-                    "getFields" as any,
-                    originalArgs,
-                    (draft: any) => {
-                      if (draft && Array.isArray(draft.fields)) {
-                        const existsIndex = draft.fields.findIndex(
-                          (f: any) =>
-                            f.id === normalized.id ||
-                            (normalized.id && String(f.id) === String(normalized.id)),
-                        );
-                        if (existsIndex === -1) {
-                          draft.fields.unshift(normalized);
-                          if (draft.pagination) {
-                            draft.pagination.total = (draft.pagination.total || 0) + 1;
-                          }
-                        } else {
-                          draft.fields[existsIndex] = normalized;
+                  fieldApi.util.updateQueryData("getFields" as any, originalArgs, (draft: any) => {
+                    if (draft && Array.isArray(draft.fields)) {
+                      const existsIndex = draft.fields.findIndex(
+                        (f: any) =>
+                          f.id === normalized.id ||
+                          (normalized.id && String(f.id) === String(normalized.id)),
+                      );
+                      if (existsIndex === -1) {
+                        draft.fields.unshift(normalized);
+                        if (draft.pagination) {
+                          draft.pagination.total = (draft.pagination.total || 0) + 1;
                         }
+                      } else {
+                        draft.fields[existsIndex] = normalized;
                       }
-                    },
-                  ),
+                    }
+                  }),
                 );
               }
             });
@@ -135,7 +147,7 @@ export const fieldApi = baseApi.injectEndpoints({
     updateField: builder.mutation<Field, { id: number | string; data: UpdateFieldDTO }>({
       query: ({ id, data }) => ({
         url: `/fields/${id}`,
-        method: "PUT",
+        method: "PATCH",
         body: data,
       }),
       transformResponse: (response: any) => {
@@ -163,20 +175,16 @@ export const fieldApi = baseApi.injectEndpoints({
               if (key.startsWith("getFields(")) {
                 const originalArgs = apiState.queries[key]?.originalArgs;
                 dispatch(
-                  fieldApi.util.updateQueryData(
-                    "getFields" as any,
-                    originalArgs,
-                    (draft: any) => {
-                      if (draft && Array.isArray(draft.fields)) {
-                        const idx = draft.fields.findIndex(
-                          (f: any) => f.id === Number(id) || String(f.id) === String(id),
-                        );
-                        if (idx !== -1) {
-                          draft.fields[idx] = { ...draft.fields[idx], ...normalized };
-                        }
+                  fieldApi.util.updateQueryData("getFields" as any, originalArgs, (draft: any) => {
+                    if (draft && Array.isArray(draft.fields)) {
+                      const idx = draft.fields.findIndex(
+                        (f: any) => f.id === Number(id) || String(f.id) === String(id),
+                      );
+                      if (idx !== -1) {
+                        draft.fields[idx] = { ...draft.fields[idx], ...normalized };
                       }
-                    },
-                  ),
+                    }
+                  }),
                 );
               }
             });
@@ -207,24 +215,20 @@ export const fieldApi = baseApi.injectEndpoints({
           if (queryKey.startsWith("getFields(")) {
             const originalArgs = queries[queryKey]?.originalArgs;
             const patch = dispatch(
-              fieldApi.util.updateQueryData(
-                "getFields" as any,
-                originalArgs,
-                (draft: any) => {
-                  if (draft && Array.isArray(draft.fields)) {
-                    draft.fields = draft.fields.filter(
-                      (f: any) =>
-                        f.id !== Number(id) &&
-                        String(f.id) !== String(id) &&
-                        f.field_id !== Number(id) &&
-                        String(f.field_id) !== String(id),
-                    );
-                    if (draft.pagination && draft.pagination.total > 0) {
-                      draft.pagination.total = draft.pagination.total - 1;
-                    }
+              fieldApi.util.updateQueryData("getFields" as any, originalArgs, (draft: any) => {
+                if (draft && Array.isArray(draft.fields)) {
+                  draft.fields = draft.fields.filter(
+                    (f: any) =>
+                      f.id !== Number(id) &&
+                      String(f.id) !== String(id) &&
+                      f.field_id !== Number(id) &&
+                      String(f.field_id) !== String(id),
+                  );
+                  if (draft.pagination && draft.pagination.total > 0) {
+                    draft.pagination.total = draft.pagination.total - 1;
                   }
-                },
-              ),
+                }
+              }),
             );
             patches.push(patch);
           }
@@ -242,6 +246,7 @@ export const fieldApi = baseApi.injectEndpoints({
 });
 
 export const {
+  useGetAllFieldsQuery,
   useGetFieldsQuery,
   useLazyGetFieldsQuery,
   useGetFieldByIdQuery,
@@ -249,4 +254,3 @@ export const {
   useUpdateFieldMutation,
   useDeleteFieldMutation,
 } = fieldApi;
-

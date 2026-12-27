@@ -6,9 +6,9 @@ import type {
   RevenueAnalytics,
   PilotPerformanceAnalytics,
   FarmerGrowthAnalytics,
+  PilotPerformanceTableParams,
   PilotPerformanceTableResponse,
 } from "@/types/analytics";
-import type { PilotPerformanceTableParams } from "@/services/analyticsService";
 
 export const analyticsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({

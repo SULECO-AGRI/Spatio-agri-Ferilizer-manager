@@ -76,6 +76,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // If on admin or protected subpaths, route back to landing page
         if (url.pathname.startsWith("/admin")) {
           url.pathname = "/";
+          url.searchParams.delete("tab");
+          url.searchParams.delete("id");
         }
 
         window.location.href = url.toString();
@@ -103,8 +105,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     try {
       const response = await authService.login(credentials);
-      const { token: receivedToken, refreshToken: receivedRefreshToken, user: receivedUser } =
-        response.data;
+      const {
+        token: receivedToken,
+        refreshToken: receivedRefreshToken,
+        user: receivedUser,
+      } = response.data;
 
       authService.saveAuth(receivedToken, receivedUser, receivedRefreshToken);
       setToken(receivedToken);
@@ -150,7 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { isWarningActive, remainingWarningSeconds, stayLoggedIn, isRefreshing } = useIdleTimer({
     enabled: isAuthenticated,
     timeoutMs: 30 * 60 * 1000, // 30 minutes of zero activity
-    warningMs: 2 * 60 * 1000,  // 2 minutes warning dialog
+    warningMs: 2 * 60 * 1000, // 2 minutes warning dialog
     token,
     onIdleTimeout: () => logout("idle"),
     onTokenExpired: () => logout("expired"),
@@ -172,7 +177,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearError,
       refreshSession,
     }),
-    [user, token, isAuthenticated, isAdmin, isLoading, error, login, logout, clearError, refreshSession],
+    [
+      user,
+      token,
+      isAuthenticated,
+      isAdmin,
+      isLoading,
+      error,
+      login,
+      logout,
+      clearError,
+      refreshSession,
+    ],
   );
 
   return (

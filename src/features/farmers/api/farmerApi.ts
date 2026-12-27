@@ -1,5 +1,7 @@
 import { baseApi } from "@/store/api/baseApi";
 import type {
+  FarmerDetail,
+  FarmerServiceItem,
   FarmersListResponse,
   FarmerQueryParams,
 } from "@/types/farmer";
@@ -23,7 +25,9 @@ export const farmerApi = baseApi.injectEndpoints({
           params: queryParams,
         };
       },
-      transformResponse: (response: FarmersListResponse | { data: FarmersListResponse["data"] }) => {
+      transformResponse: (
+        response: FarmersListResponse | { data: FarmersListResponse["data"] },
+      ) => {
         if ("data" in response && response.data) {
           return response.data;
         }
@@ -36,6 +40,29 @@ export const farmerApi = baseApi.injectEndpoints({
               { type: "Farmers" as const, id: "LIST" },
             ]
           : [{ type: "Farmers" as const, id: "LIST" }],
+    }),
+
+    getFarmerById: builder.query<FarmerDetail, number>({
+      query: (id) => `/farmers/${id}`,
+      transformResponse: (response: { data: { farmer: FarmerDetail } }) => response.data.farmer,
+      providesTags: (_result, _error, id) => [{ type: "Farmers" as const, id }],
+    }),
+
+    getFarmerServices: builder.query<
+      { serviceHistory: FarmerServiceItem[]; pagination?: { total: number } },
+      number
+    >({
+      query: (id) => ({ url: `/farmers/${id}/services`, params: { limit: 50 } }),
+      transformResponse: (response: {
+        data: { serviceHistory?: FarmerServiceItem[]; pagination?: { total: number } };
+      }) => ({
+        serviceHistory: response.data.serviceHistory ?? [],
+        pagination: response.data.pagination,
+      }),
+      providesTags: (_result, _error, id) => [
+        { type: "Farmers" as const, id: `SERVICES_${id}` },
+        { type: "Requests" as const, id: "LIST" },
+      ],
     }),
 
     getFarmerFields: builder.query<any[], number | string>({
@@ -76,24 +103,20 @@ export const farmerApi = baseApi.injectEndpoints({
           if (queryKey.startsWith("getFarmers(")) {
             const originalArgs = queries[queryKey]?.originalArgs;
             const patch = dispatch(
-              farmerApi.util.updateQueryData(
-                "getFarmers" as any,
-                originalArgs,
-                (draft: any) => {
-                  if (draft && Array.isArray(draft.farmers)) {
-                    draft.farmers = draft.farmers.filter(
-                      (f: any) =>
-                        f.userId !== Number(farmerId) &&
-                        String(f.userId) !== String(farmerId) &&
-                        f.id !== Number(farmerId) &&
-                        String(f.id) !== String(farmerId),
-                    );
-                    if (draft.pagination && draft.pagination.total > 0) {
-                      draft.pagination.total = draft.pagination.total - 1;
-                    }
+              farmerApi.util.updateQueryData("getFarmers" as any, originalArgs, (draft: any) => {
+                if (draft && Array.isArray(draft.farmers)) {
+                  draft.farmers = draft.farmers.filter(
+                    (f: any) =>
+                      f.userId !== Number(farmerId) &&
+                      String(f.userId) !== String(farmerId) &&
+                      f.id !== Number(farmerId) &&
+                      String(f.id) !== String(farmerId),
+                  );
+                  if (draft.pagination && draft.pagination.total > 0) {
+                    draft.pagination.total = draft.pagination.total - 1;
                   }
-                },
-              ),
+                }
+              }),
             );
             patches.push(patch);
           }
@@ -111,6 +134,8 @@ export const farmerApi = baseApi.injectEndpoints({
 
 export const {
   useGetFarmersQuery,
+  useGetFarmerByIdQuery,
+  useGetFarmerServicesQuery,
   useLazyGetFarmersQuery,
   useGetFarmerFieldsQuery,
   useDeleteFarmerMutation,

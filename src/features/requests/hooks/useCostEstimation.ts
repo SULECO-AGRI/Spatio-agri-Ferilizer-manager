@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { useEstimateCostQuery } from "../api/requestApi";
-import type { CostEstimationParams, CostEstimationBreakdown } from "@/types/request";
+import type { CostEstimationParams } from "@/types/request";
 
 interface UseCostEstimationOptions {
   debounceMs?: number;
@@ -20,23 +20,9 @@ export function useCostEstimation(
       setDebouncedParams(params);
     }, debounceMs);
     return () => clearTimeout(handler);
-  }, [
-    params.fieldId,
-    params.area,
-    params.cropType,
-    params.serviceType,
-    params.priority,
-    debounceMs,
-  ]);
+  }, [params.fieldId, params.serviceType, params.priority, debounceMs]);
 
-  // Determine if query should be performed
-  const shouldSkip = useMemo(() => {
-    if (skip) return true;
-    const hasField = debouncedParams.fieldId && debouncedParams.fieldId > 0;
-    const hasArea = debouncedParams.area && debouncedParams.area > 0;
-    // Skip only if neither fieldId nor area is provided
-    return !hasField && !hasArea;
-  }, [skip, debouncedParams.fieldId, debouncedParams.area]);
+  const shouldSkip = skip || !debouncedParams.fieldId;
 
   const {
     data: estimation,

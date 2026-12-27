@@ -1,54 +1,31 @@
 import { memo } from "react";
 
-export interface SkeletonProps {
-  className?: string;
-}
-
-export const Skeleton = memo(function Skeleton({ className = "" }: SkeletonProps) {
-  return <div className={`animate-pulse bg-slate-200/80 rounded-lg ${className}`} />;
+export const Skeleton = memo(function Skeleton({ className = "" }: { className?: string }) {
+  return <div className={`skeleton ${className}`} />;
 });
 
-export const CardSkeleton = memo(function CardSkeleton({ className = "" }: SkeletonProps) {
-  return (
-    <div
-      className={`bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs space-y-4 ${className}`}
-    >
-      <div className="flex items-center justify-between">
-        <Skeleton className="h-4 w-28" />
-        <Skeleton className="h-8 w-8 rounded-xl" />
-      </div>
-      <Skeleton className="h-8 w-36" />
-      <Skeleton className="h-3 w-48" />
-    </div>
-  );
-});
+const cellWidths = ["w-32", "w-24", "w-28", "w-16", "w-20"];
 
-export const TableSkeleton = memo(function TableSkeleton({
-  rows = 5,
-  cols = 5,
-  className = "",
+/** Placeholder rows that keep a table's shape while its data loads. */
+export const SkeletonRows = memo(function SkeletonRows({
+  rows = 6,
+  cols,
 }: {
   rows?: number;
-  cols?: number;
-  className?: string;
+  cols: number;
 }) {
   return (
-    <div
-      className={`bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-xs p-4 ${className}`}
-    >
-      <div className="space-y-3">
-        {Array.from({ length: rows }).map((_, rIdx) => (
-          <div key={rIdx} className="flex items-center gap-4 py-2 border-b border-slate-100/70">
-            {Array.from({ length: cols }).map((_, cIdx) => (
-              <Skeleton
-                key={cIdx}
-                className={`h-4 ${cIdx === 0 ? "w-28" : cIdx === 1 ? "w-36" : "w-20"} flex-1`}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
+    <>
+      {Array.from({ length: rows }, (_, r) => (
+        <tr key={r} aria-hidden="true">
+          {Array.from({ length: cols }, (_, c) => (
+            <td key={c}>
+              <Skeleton className={`h-4 my-1 ${cellWidths[(r + c) % cellWidths.length]}`} />
+            </td>
+          ))}
+        </tr>
+      ))}
+    </>
   );
 });
 

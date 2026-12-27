@@ -1,169 +1,95 @@
-import { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { serviceRequestsService } from "@/services/serviceRequestsService";
-import { settingsService } from "@/services/settingsService";
-import { analyticsService } from "@/services/analyticsService";
-import type { Transaction, MetricItem, TxnStatus } from "@/types";
+import { useMemo, useState } from "react";
+import { useGetServiceRequestsQuery } from "@/features/requests/api/requestApi";
+import { getMission } from "@/features/requests/utils/requestStage";
+import type { ApiServiceRequestItem, JobPayment, JobPaymentStatus } from "@/types";
 
-export const paymentFilterTabs = ["All", "Invoices", "Pilot Payouts"] as const;
-export type PaymentFilterTab = (typeof paymentFilterTabs)[number];
+export type PaymentFilter = "ALL" | JobPaymentStatus;
 
-interface PaymentsRawData {
-  transactions: Transaction[];
-  metrics: MetricItem[];
-}
+const ALWAYS_SHOWN: PaymentFilter[] = ["ALL", "NOT_BILLED", "PENDING", "COMPLETED"];
+const SHOWN_IF_USED: PaymentFilter[] = ["FAILED", "REFUNDED", "CANCELLED"];
 
-const defaultPaymentsData: PaymentsRawData = {
-  transactions: [],
-  metrics: [
-    { title: "Total Invoiced", value: "LKR 0", footer: "0 Invoices" },
-    { title: "Paid Out", value: "LKR 0", footer: "0 Disbursements" },
-    { title: "Pending Invoices", value: "0", footer: "0 Overdue" },
-  ],
-};
-
-async function fetchPaymentsLedger(): Promise<PaymentsRawData> {
-  const [requestsRes, settingsRes] = await Promise.allSettled([
-    serviceRequestsService.getServiceRequests({ limit: 100 }),
-    settingsService.getSettings(),
-  ]);
-
-  const requests =
-    requestsRes.status === "fulfilled" && requestsRes.value ? requestsRes.value.requests || [] : [];
-
-  const dynamicPilotPct =
-    settingsRes.status === "fulfilled" && settingsRes.value
-      ? settingsRes.value.pilotCommissionPercentage || 70
-      : 70;
-
-  const txns: Transaction[] = [];
-
-  requests.forEach((req) => {
-    const reqCode = req.requestCode || `REQ-${req.requestId}`;
-    const costNum = Number(req.estimatedCost) || 0;
-    const dateStr = req.createdAt
-      ? new Date(req.createdAt).toISOString().split("T")[0]
-      : new Date().toISOString().split("T")[0];
-
-    let invoiceStatus: TxnStatus = "Pending";
-    if (req.status === "COMPLETED") {
-      invoiceStatus = "Paid";
-    } else if (req.status === "CANCELLED") {
-      invoiceStatus = "Overdue";
-    }
-
-    // 1. Farmer invoice entry
-    txns.push({
-      id: `INV-${reqCode}`,
-      type: "Invoice",
-      party:
-        req.farmer?.fullName || (req.farmer?.userId ? `Farmer #${req.farmer.userId}` : "Farmer"),
-      amount: `LKR ${costNum.toLocaleString()}`,
-      status: invoiceStatus,
-      date: dateStr,
-    });
-
-    // 2. Pilot payout entry (if a pilot is assigned)
-    if (req.assignedPilot || req.status === "COMPLETED" || req.status === "IN_PROGRESS") {
-      // Use mission payment pilotEarnings if available, otherwise calculate using dynamic percentage
-      const missionPayment = (req as any).mission?.payment || (req as any).missions?.[0]?.payment;
-      const payoutNum = missionPayment?.pilotEarnings
-        ? Number(missionPayment.pilotEarnings)
-        : Math.round((costNum * dynamicPilotPct) / 100);
-
-      let payoutStatus: TxnStatus = "Pending";
-      if (req.status === "COMPLETED") {
-        payoutStatus = "Paid";
-      }
-
-      txns.push({
-        id: `PAY-${reqCode}`,
-        type: "Pilot Payout",
-        party:
-          req.assignedPilot?.fullName ||
-          (req.assignedPilot?.userId ? `Pilot #${req.assignedPilot.userId}` : "Assigned Pilot"),
-        amount: `LKR ${payoutNum.toLocaleString()}`,
-        status: payoutStatus,
-        date: dateStr,
-      });
-    }
-  });
-
-  // Compute real revenue and payment metrics from live ledger
-  const totalInvoicedSum = txns
-    .filter((t) => t.type === "Invoice")
-    .reduce((sum, t) => sum + (Number(t.amount.replace(/[^0-9.-]+/g, "")) || 0), 0);
-
-  const paidOutSum = txns
-    .filter((t) => t.type === "Pilot Payout" && t.status === "Paid")
-    .reduce((sum, t) => sum + (Number(t.amount.replace(/[^0-9.-]+/g, "")) || 0), 0);
-
-  const pendingInvoicesCount = txns.filter(
-    (t) => t.type === "Invoice" && t.status === "Pending",
-  ).length;
-
-  const dynamicMetrics: MetricItem[] = [
-    {
-      title: "Total Invoiced",
-      value: `LKR ${totalInvoicedSum.toLocaleString()}`,
-      footer: `${txns.filter((t) => t.type === "Invoice").length} Total Invoices Generated`,
-    },
-    {
-      title: "Paid Out",
-      value: `LKR ${paidOutSum.toLocaleString()}`,
-      footer: `${txns.filter((t) => t.type === "Pilot Payout" && t.status === "Paid").length} Pilot Disbursements Settled`,
-    },
-    {
-      title: "Pending Invoices",
-      value: `${pendingInvoicesCount}`,
-      footer: `${txns.filter((t) => t.type === "Invoice" && t.status === "Overdue").length} Overdue / Inactive`,
-    },
-  ];
+function toPayment(request: ApiServiceRequestItem): JobPayment {
+  const mission = getMission(request);
+  const payment = mission?.payment;
+  const isCancelled = request.status === "CANCELLED" || request.status === "REJECTED";
 
   return {
-    transactions: txns,
-    metrics: dynamicMetrics,
+    requestId: request.requestId,
+    requestCode: request.requestCode,
+    date: request.createdAt,
+    farmer: request.farmer?.fullName ?? "",
+    pilot: (request.assignedPilot ?? mission?.pilot)?.fullName ?? null,
+    amount: Number(payment?.totalAmount ?? request.estimatedCost) || 0,
+    isEstimate: !payment,
+    payout: payment ? Number(payment.pilotEarnings) : null,
+    payoutStatus: payment?.payoutStatus ?? null,
+    status: payment?.paymentStatus ?? (isCancelled ? "CANCELLED" : "NOT_BILLED"),
   };
 }
 
-export function usePayments() {
-  const [activeFilter, setActiveFilter] = useState<PaymentFilterTab>("All");
-  const [searchQuery, setSearchQuery] = useState("");
+const sum = (list: JobPayment[], key: "amount" | "payout") =>
+  list.reduce((total, p) => total + (p[key] ?? 0), 0);
 
-  const { data, isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey: ["paymentsData"],
-    queryFn: fetchPaymentsLedger,
-    staleTime: 30_000,
+export function usePayments() {
+  const [filter, setFilter] = useState<PaymentFilter>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const { data, isLoading, isFetching, isError, refetch } = useGetServiceRequestsQuery({
+    limit: 100,
+    sortBy: "createdAt",
+    sortOrder: "desc",
   });
 
-  const rawData = data ?? defaultPaymentsData;
+  const payments = useMemo(() => (data?.requests ?? []).map(toPayment), [data]);
 
-  const filteredTransactions = useMemo(() => {
-    return rawData.transactions.filter((txn) => {
-      let matchesTab = true;
-      if (activeFilter === "Invoices") matchesTab = txn.type === "Invoice";
-      if (activeFilter === "Pilot Payouts") matchesTab = txn.type === "Pilot Payout";
+  const totals = useMemo(() => {
+    const withStatus = (status: JobPaymentStatus) => payments.filter((p) => p.status === status);
+    const counts = Object.fromEntries(
+      [...ALWAYS_SHOWN, ...SHOWN_IF_USED].map((f) => [
+        f,
+        f === "ALL" ? payments.length : withStatus(f).length,
+      ]),
+    ) as Record<PaymentFilter, number>;
+    // A failed or refunded job earns the pilot nothing
+    const live = [...withStatus("PENDING"), ...withStatus("COMPLETED")];
+    return {
+      received: sum(withStatus("COMPLETED"), "amount"),
+      awaiting: sum(withStatus("PENDING"), "amount"),
+      paidToPilots: sum(
+        payments.filter((p) => p.payoutStatus === "SETTLED"),
+        "payout",
+      ),
+      owedToPilots: sum(
+        live.filter((p) => p.payoutStatus !== "SETTLED"),
+        "payout",
+      ),
+      counts,
+    };
+  }, [payments]);
 
-      const matchesSearch =
-        txn.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        txn.party.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        txn.amount.toLowerCase().includes(searchQuery.toLowerCase());
-
-      return matchesTab && matchesSearch;
+  const visible = useMemo(() => {
+    const words = searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    return payments.filter((p) => {
+      if (filter !== "ALL" && p.status !== filter) return false;
+      const text = `${p.requestCode} ${p.farmer} ${p.pilot ?? ""}`.toLowerCase();
+      return words.every((word) => text.includes(word));
     });
-  }, [rawData.transactions, activeFilter, searchQuery]);
+  }, [payments, filter, searchQuery]);
 
   return {
-    transactions: filteredTransactions,
-    totalCount: rawData.transactions.length,
-    metrics: rawData.metrics,
-    activeFilter,
-    setActiveFilter,
+    payments: visible,
+    totals,
+    filters: [...ALWAYS_SHOWN, ...SHOWN_IF_USED.filter((f) => totals.counts[f] > 0)],
+    /** Requests on the server that are not in these figures */
+    missing: Math.max(0, (data?.pagination?.total ?? 0) - payments.length),
+    filter,
+    setFilter,
     searchQuery,
     setSearchQuery,
     isLoading,
     isFetching,
     isError,
+    /** No figures at all, so totals must not read as zero */
+    hasFailed: isError && !data,
     refetch,
   };
 }

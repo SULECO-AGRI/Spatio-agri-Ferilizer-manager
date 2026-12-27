@@ -27,7 +27,9 @@ const TAB_STATUS_MAP: Record<RequestFilterTab, string | undefined> = {
 };
 
 interface UseServiceRequestsOptions {
-  initialRequestId?: string | number | null;
+  /** Opened request, owned by the page URL */
+  selectedId: number | null;
+  onSelect: (id: number | null) => void;
   initialFilter?: RequestFilterTab;
   initialPage?: number;
   initialLimit?: number;
@@ -50,10 +52,8 @@ const defaultPagination: PaginationMeta = {
   hasPrevPage: false,
 };
 
-export function useServiceRequests(options: UseServiceRequestsOptions = {}) {
-  const [selectedRequestId, setSelectedRequestId] = useState<string | number | null>(
-    options.initialRequestId ?? null,
-  );
+export function useServiceRequests(options: UseServiceRequestsOptions) {
+  const { selectedId, onSelect } = options;
 
   const [activeFilter, setActiveFilter] = useState<RequestFilterTab>(
     options.initialFilter ?? "All",
@@ -64,7 +64,7 @@ export function useServiceRequests(options: UseServiceRequestsOptions = {}) {
   const [page, setPage] = useState(options.initialPage ?? 1);
   const [limit, setLimit] = useState(options.initialLimit ?? 10);
   const [sortBy, setSortBy] = useState<string>("preferredDate");
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
 
   // Search input debounce (300ms)
   useEffect(() => {
@@ -104,35 +104,17 @@ export function useServiceRequests(options: UseServiceRequestsOptions = {}) {
   const summary = useMemo(() => data?.summary || defaultSummary, [data?.summary]);
   const pagination = useMemo(() => data?.pagination || defaultPagination, [data?.pagination]);
 
-  // Query for single request details
-  const parsedRequestId = useMemo(() => {
-    if (selectedRequestId === null || selectedRequestId === undefined) return null;
-    return typeof selectedRequestId === "string"
-      ? parseInt(selectedRequestId.replace("REQ-", ""), 10) || selectedRequestId
-      : selectedRequestId;
-  }, [selectedRequestId]);
-
   const {
-    data: selectedRequestDetails,
-    isLoading: isDetailsLoading,
-  } = useGetServiceRequestByIdQuery(parsedRequestId!, {
-    skip: parsedRequestId === null,
-  });
+    currentData: selectedRequest,
+    isFetching: isDetailsFetching,
+    isError: isDetailsError,
+  } = useGetServiceRequestByIdQuery(selectedId!, { skip: selectedId === null });
 
   // Delete mutation
-  const [triggerDeleteRequest, { isLoading: isDeleting, originalArgs: deletingRequestId }] =
-    useDeleteServiceRequestMutation();
+  const [triggerDeleteRequest] = useDeleteServiceRequestMutation();
 
   const toggleSort = useCallback(() => {
     setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
-  }, []);
-
-  const selectRequest = useCallback((id: string | number | null) => {
-    setSelectedRequestId(id);
-  }, []);
-
-  const clearSelectedRequest = useCallback(() => {
-    setSelectedRequestId(null);
   }, []);
 
   const handleFilterChange = useCallback((tab: RequestFilterTab) => {
@@ -141,18 +123,11 @@ export function useServiceRequests(options: UseServiceRequestsOptions = {}) {
   }, []);
 
   const deleteRequest = useCallback(
-    async (id: number | string): Promise<void> => {
-      const idNumber: string | number =
-        typeof id === "string" ? parseInt(id.replace("REQ-", ""), 10) || id : id;
-      await triggerDeleteRequest(idNumber).unwrap();
-      if (
-        selectedRequestId !== null &&
-        (String(selectedRequestId) === String(id) || Number(selectedRequestId) === Number(id))
-      ) {
-        clearSelectedRequest();
-      }
+    async (id: number): Promise<void> => {
+      await triggerDeleteRequest(id).unwrap();
+      if (selectedId === id) onSelect(null);
     },
-    [triggerDeleteRequest, selectedRequestId, clearSelectedRequest],
+    [triggerDeleteRequest, selectedId, onSelect],
   );
 
   return {
@@ -161,7 +136,9 @@ export function useServiceRequests(options: UseServiceRequestsOptions = {}) {
     pagination,
     isLoading: isLoading && !data,
     isFetching,
-    isDetailsLoading,
+    selectedRequest: selectedRequest ?? null,
+    isDetailsLoading: isDetailsFetching && !selectedRequest,
+    isDetailsError,
     isError,
     error:
       queryError && "data" in queryError
@@ -185,13 +162,6 @@ export function useServiceRequests(options: UseServiceRequestsOptions = {}) {
     sortOrder,
     setSortOrder,
     toggleSort,
-    selectedRequestId,
-    selectedRequestDetails: selectedRequestDetails ?? null,
-    selectRequest,
-    clearSelectedRequest,
     deleteRequest,
-    deletingRequestId: isDeleting ? (deletingRequestId as string | number) : null,
-    isDeleting,
   };
 }
-

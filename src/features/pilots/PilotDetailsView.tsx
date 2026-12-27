@@ -1,318 +1,220 @@
-import { useState, useEffect } from "react";
-import { ArrowLeft, Loader2, AlertCircle, Trash2 } from "lucide-react";
-import { StatusBadge } from "@/components/common";
-import { formatDate } from "@/lib/utils";
-import { pilotService } from "@/services/pilotService";
-import type { DetailedPilotInfo, PilotMission, MissionResult } from "@/types/pilot";
+import { useMemo } from "react";
+import { Trash2 } from "lucide-react";
 import {
-  PilotProfileCard,
-  MissionHistoryCard,
-  PilotPerformanceCard,
-  PilotMetricsRow,
-  PilotServiceAreaMap,
-  DeletePilotDialog,
-  type PilotDeleteTarget,
-} from "./components";
+  AreaMap,
+  DetailHeader,
+  DetailList,
+  DetailSkeleton,
+  EmptyState,
+  IconButton,
+  Panel,
+  Skeleton,
+  StatStrip,
+  StatusBadge,
+} from "@/components/common";
+import { ColumnChart } from "@/components/charts";
+import { useLanguage } from "@/context/LanguageContext";
+import { useText } from "@/hooks/useText";
+import { formatDate, formatServiceType, groupByMonth, parseArea, polygonKm2 } from "@/utils";
+import { useMoney } from "@/features/settings/hooks/useMoney";
+import type { TabId } from "@/types";
+import { useGetPilotByIdQuery, useGetPilotMissionsQuery } from "./api/pilotApi";
+import { readRating } from "./hooks/usePilots";
 
-interface PilotDetailsProps {
-  pilotId: number | string;
+interface PilotDetailsViewProps {
+  pilotId: number;
   onBack: () => void;
-  onDelete?: () => Promise<void>;
+  onDelete: (pilot: { userId: number; fullName: string }) => void;
+  onOpen: (tab: TabId, id?: number) => void;
 }
 
-export function PilotDetailsView({ pilotId, onBack, onDelete }: PilotDetailsProps) {
-  const [details, setDetails] = useState<DetailedPilotInfo | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState<boolean>(false);
-  const [isDeleting, setIsDeleting] = useState<boolean>(false);
+export function PilotDetailsView({ pilotId, onBack, onDelete, onOpen }: PilotDetailsViewProps) {
+  const { dict } = useLanguage();
+  const t = useText();
+  const { money } = useMoney();
+  const { currentData: pilot, isFetching } = useGetPilotByIdQuery(pilotId);
+  const missionsQuery = useGetPilotMissionsQuery(pilotId);
+  const missions = useMemo(() => missionsQuery.currentData ?? [], [missionsQuery.currentData]);
 
-  useEffect(() => {
-    let isMounted = true;
-    setIsLoading(true);
-    setError(null);
+  const months = useMemo(
+    () =>
+      groupByMonth(
+        missions.filter((m) => m.status === "COMPLETED"),
+        (m) => m.completedAt ?? m.preferredDate,
+        () => 1,
+      ),
+    [missions],
+  );
 
-    async function loadDetails() {
-      try {
-        const data = await pilotService.getPilotById(pilotId);
-        if (isMounted) {
-          const initials =
-            `${data.firstName?.[0] || ""}${data.lastName?.[0] || ""}`.toUpperCase() || "PL";
-          const rawRating =
-            data.stats?.ratings ??
-            data.stats?.rating ??
-            data.stats?.averageRatings ??
-            (data as any)?.ratings ??
-            (data as any)?.rating ??
-            (data as any)?.profile?.rating ??
-            (data as any)?.profile?.ratings;
-
-          const ratingVal =
-            rawRating !== null &&
-            rawRating !== undefined &&
-            !isNaN(Number(rawRating)) &&
-            Number(rawRating) > 0
-              ? Number(rawRating)
-              : 0;
-
-          const completedMissions = data.stats?.completedMissions ?? 0;
-          const totalFlightHours = data.stats?.totalFlightHours ?? 0;
-
-          const rawMissions =
-            (data as any)?.missions ||
-            (data as any)?.serviceRequests ||
-            (data as any)?.recentMissions ||
-            [];
-
-          const missionHistory: PilotMission[] = Array.isArray(rawMissions)
-            ? rawMissions.map((m: any) => ({
-                id:
-                  m.missionCode ||
-                  m.requestCode ||
-                  `MSN-${m.id || m.missionId || m.serviceRequestId || data.userId}`,
-                field: m.fieldName || m.fieldLocation || m.farmName || m.cropType || "Agri Field",
-                date: formatDate(m.completedAt || m.scheduledDate || m.createdAt || m.date),
-                result: (m.status === "COMPLETED" || m.status === "Completed"
-                  ? "Completed"
-                  : m.status === "IN_PROGRESS" || m.status === "On Mission"
-                    ? "Active"
-                    : m.status === "FAILED" || m.status === "Failed"
-                      ? "Failed"
-                      : m.status === "CANCELLED" || m.status === "Cancelled"
-                        ? "Cancelled"
-                        : "Completed") as MissionResult,
-              }))
-            : [];
-
-          const months = [
-            "Jan",
-            "Feb",
-            "Mar",
-            "Apr",
-            "May",
-            "Jun",
-            "Jul",
-            "Aug",
-            "Sep",
-            "Oct",
-            "Nov",
-            "Dec",
-          ];
-          const now = new Date();
-          const performanceData = Array.from({ length: 6 }, (_, i) => {
-            const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
-            const monthName = months[d.getMonth()];
-            const count = missionHistory.filter((m) => {
-              if (!m.date) return false;
-              const md = new Date(m.date);
-              return (
-                !isNaN(md.getTime()) &&
-                md.getMonth() === d.getMonth() &&
-                md.getFullYear() === d.getFullYear() &&
-                m.result === "Completed"
-              );
-            }).length;
-            return { label: monthName, value: count };
-          });
-
-          setDetails({
-            pilotId: data.userId,
-            name: data.fullName || `${data.firstName} ${data.lastName}`.trim(),
-            initials,
-            status: data.status,
-            license: data.licenceNumber || "N/A",
-            experience:
-              totalFlightHours > 0
-                ? `${Math.max(1, Math.round(totalFlightHours / 50))} yrs experience`
-                : "Certified Operator",
-            phone: data.mobile || "N/A",
-            email: data.email || "N/A",
-            rating: ratingVal,
-            reviewsCount: data.stats?.totalReviews ?? completedMissions,
-            missionsCount: completedMissions,
-            flightHours: `${totalFlightHours} hrs`,
-            serviceArea: data.serviceArea ?? (data as any)?.service_area ?? null,
-            activeMissionsCount: data.stats?.inProgressMissions ?? 0,
-            performanceData,
-            missionHistory,
-          });
-        }
-      } catch (err: unknown) {
-        if (isMounted) {
-          setError(err instanceof Error ? err.message : "Failed to load pilot details.");
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    loadDetails();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [pilotId]);
-
-  const handleDeleteConfirm = async (id: number | string) => {
-    if (onDelete) {
-      setIsDeleting(true);
-      try {
-        await onDelete();
-      } finally {
-        setIsDeleting(false);
-      }
-    } else {
-      setIsDeleting(true);
-      try {
-        await pilotService.deletePilot(id);
-        onBack();
-      } finally {
-        setIsDeleting(false);
-      }
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <div className="space-y-6 font-sans">
-        <div>
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Pilot Management</span>
-          </button>
-        </div>
-        <div className="py-24 text-center flex flex-col items-center justify-center gap-3">
-          <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
-          <p className="text-sm text-slate-500">Loading pilot profile & flight telemetry...</p>
-        </div>
-      </div>
+  if (!pilot) {
+    return isFetching ? (
+      <DetailSkeleton />
+    ) : (
+      <EmptyState
+        title={t("This pilot could not be opened", "මෙම නියමුවා විවෘත කළ නොහැකි විය")}
+        actionText={t("Back to pilots", "නියමුවන් වෙත ආපසු")}
+        onAction={onBack}
+      />
     );
   }
 
-  if (error || !details) {
-    return (
-      <div className="space-y-6 font-sans">
-        <div>
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Pilot Management</span>
-          </button>
-        </div>
-        <div className="p-6 bg-rose-50 border border-rose-200 rounded-2xl text-center space-y-3">
-          <AlertCircle className="w-8 h-8 text-rose-600 mx-auto" />
-          <h3 className="text-base font-medium text-rose-800">Failed to load pilot details</h3>
-          <p className="text-xs text-rose-600">{error || "Pilot not found."}</p>
-          <button
-            type="button"
-            onClick={onBack}
-            className="px-4 py-2 bg-white border border-rose-200 text-rose-700 rounded-lg text-xs font-medium hover:bg-rose-50 transition-colors cursor-pointer"
-          >
-            Back to Directory
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const pilotItemForDialog: PilotDeleteTarget = {
-    userId: Number(details.pilotId),
-    fullName: details.name,
-    firstName: details.name.split(" ")[0] || "",
-    lastName: details.name.split(" ").slice(1).join(" ") || "",
-    mobile: details.phone,
-    licenceNumber: details.license,
-    status: details.status,
-    totalFlightHours: parseInt(details.flightHours, 10) || 0,
-    completedMissions: details.missionsCount,
-  };
+  const { stats } = pilot;
+  const rating = readRating(stats ?? {});
+  const zone = parseArea(pilot.serviceArea);
+  const zoneKm2 = zone ? polygonKm2(zone.polygon) : 0;
+  const openJobs = (stats?.scheduledMissions ?? 0) + (stats?.inProgressMissions ?? 0);
 
   return (
-    <div className="space-y-6 font-sans animate-in fade-in duration-200">
-      {/* Back Link Breadcrumb */}
-      <div>
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-700 transition-colors cursor-pointer select-none group"
-        >
-          <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform" />
-          <span>Pilot Management</span>
-        </button>
-      </div>
-
-      {/* Header Bar: Pilot Name, Status Badge & Delete Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-medium tracking-tight text-slate-900 font-display">
-            {details.name}
-          </h1>
-          <p className="text-xs text-slate-400 mt-1 font-mono">Pilot ID: #{details.pilotId}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <StatusBadge status={details.status} size="md" />
-          <button
-            type="button"
-            onClick={() => setIsDeleteDialogOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-rose-200 text-rose-700 bg-rose-50/50 hover:bg-rose-50 hover:border-rose-300 rounded-xl text-xs font-normal transition-colors cursor-pointer shadow-2xs"
-            title="Delete Pilot Profile"
-          >
-            <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-            <span>Delete Pilot</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Main Content Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        {/* Left Column: Pilot Profile & Key Metrics */}
-        <div className="space-y-6">
-          <PilotProfileCard pilot={details} />
-          <PilotMetricsRow
-            flightHours={details.flightHours}
-            rating={details.rating}
-            reviewsCount={details.reviewsCount}
-          />
-        </div>
-
-        {/* Right Column: Performance Bar Chart */}
-        <div className="space-y-6">
-          <PilotPerformanceCard data={details.performanceData || []} />
-        </div>
-      </div>
-
-      {/* Flight Perimeter & Designated Service Area Map */}
-      <div className="pt-2">
-        <PilotServiceAreaMap
-          pilotName={details.name}
-          pilotStatus={details.status}
-          mobile={details.phone}
-          serviceArea={details.serviceArea}
-        />
-      </div>
-
-      {/* Mission History (Real Dynamic History or Clean Empty State) */}
-      <div className="pt-2">
-        <MissionHistoryCard missions={details.missionHistory} />
-      </div>
-
-      {/* Delete Pilot Dialog */}
-      <DeletePilotDialog
-        isOpen={isDeleteDialogOpen}
-        pilot={pilotItemForDialog}
-        onClose={() => setIsDeleteDialogOpen(false)}
-        onConfirm={handleDeleteConfirm}
-        isDeleting={isDeleting}
+    <div className="space-y-6">
+      <DetailHeader
+        backLabel={dict.admin.tabs.pilots}
+        onBack={onBack}
+        title={pilot.fullName}
+        meta={<StatusBadge status={pilot.status} size="md" />}
+        actions={
+          <>
+            <a
+              href={`tel:${pilot.mobile?.replace(/[^\d+]/g, "")}`}
+              className="btn inline-flex items-center h-10 px-5 rounded-full ring-1 ring-inset ring-slate-300 bg-white text-sm font-medium text-slate-800 hover:bg-slate-50"
+            >
+              {pilot.mobile}
+            </a>
+            <IconButton
+              tone="danger"
+              label={t("Delete pilot", "නියමුවා මකන්න")}
+              onClick={() => onDelete(pilot)}
+              className="w-10 h-10 bg-white ring-1 ring-inset ring-slate-300"
+            >
+              <Trash2 className="w-4 h-4" />
+            </IconButton>
+          </>
+        }
       />
+
+      <StatStrip
+        items={[
+          { label: t("Completed jobs", "නිම කළ රැකියා"), value: stats?.completedMissions ?? 0 },
+          { label: t("Open jobs", "විවෘත රැකියා"), value: openJobs },
+          {
+            label: dict.admin.pilots.rating,
+            value: rating?.toFixed(1) ?? "–",
+            note: t(`${stats?.totalReviews ?? 0} reviews`, `සමාලෝචන ${stats?.totalReviews ?? 0}`),
+          },
+          {
+            label: t("Earned", "ඉපැයීම්"),
+            value: money(stats?.totalEarnings),
+            note:
+              (stats?.pendingPayouts ?? 0) > 0
+                ? t(
+                    `${money(stats.pendingPayouts)} to pay`,
+                    `ගෙවීමට ${money(stats.pendingPayouts)}`,
+                  )
+                : undefined,
+          },
+        ]}
+      />
+
+      <div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-5 lg:gap-6 items-start">
+        <Panel
+          flush
+          title={t("Service area", "සේවා ප්‍රදේශය")}
+          aside={
+            zoneKm2 > 0 && (
+              <span className="text-[13px] text-slate-500 tabular-nums">
+                {Math.round(zoneKm2).toLocaleString("en-US")} km²
+              </span>
+            )
+          }
+        >
+          <AreaMap key={pilotId} area={pilot.serviceArea} label={pilot.fullName} dashed />
+        </Panel>
+
+        <div className="space-y-6">
+          <Panel title={t("Completed jobs by month", "මාසය අනුව නිම කළ රැකියා")}>
+            {missionsQuery.isFetching && !missionsQuery.currentData ? (
+              <Skeleton className="h-36 w-full" />
+            ) : (
+              <ColumnChart
+                title={t("Completed jobs by month", "මාසය අනුව නිම කළ රැකියා")}
+                data={months}
+                height={120}
+                emptyText={t("None in the last 6 months", "පසුගිය මාස 6 තුළ නැත")}
+              />
+            )}
+          </Panel>
+          <Panel title={t("Details", "විස්තර")}>
+            <DetailList
+              items={[
+                [dict.admin.pilots.license, pilot.licenceNumber],
+                [t("Email", "විද්‍යුත් තැපෑල"), pilot.email],
+                [t("Flight hours", "පියාසැරි පැය"), stats?.totalFlightHours],
+                [t("Joined", "එක් වූ දිනය"), pilot.createdAt && formatDate(pilot.createdAt)],
+              ]}
+            />
+          </Panel>
+        </div>
+      </div>
+
+      <Panel flush title={t("Jobs", "රැකියා")}>
+        {missionsQuery.isError ? (
+          <EmptyState
+            title={t("Jobs could not be loaded", "රැකියා පූරණය කළ නොහැකි විය")}
+            actionText={dict.common.retry}
+            onAction={missionsQuery.refetch}
+          />
+        ) : missions.length === 0 ? (
+          missionsQuery.isFetching ? (
+            <div className="px-6 pb-6 space-y-3">
+              <Skeleton className="h-5 w-full" />
+              <Skeleton className="h-5 w-full" />
+            </div>
+          ) : (
+            <EmptyState title={t("No jobs yet", "තවම රැකියා නැත")} />
+          )
+        ) : (
+          <div className="overflow-auto max-h-[420px]">
+            <table className="data-table min-w-[640px]">
+              <thead className="sticky top-0">
+                <tr>
+                  <th>{dict.common.date}</th>
+                  <th>{dict.admin.requests.field}</th>
+                  <th>{dict.admin.requests.service}</th>
+                  <th>{dict.common.status}</th>
+                  <th className="!text-right">{t("Pilot’s share", "නියමුවාගේ කොටස")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {missions.map((m) => (
+                  <tr
+                    key={m.missionId}
+                    className="is-link"
+                    onClick={() => onOpen("requests", m.requestId)}
+                  >
+                    <td className="whitespace-nowrap">{formatDate(m.preferredDate)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="text-left font-medium text-slate-900 hover:underline"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpen("requests", m.requestId);
+                        }}
+                      >
+                        {m.field?.fieldName ?? m.requestCode}
+                      </button>
+                    </td>
+                    <td>{formatServiceType(m.serviceType)}</td>
+                    <td>
+                      <StatusBadge status={m.status} />
+                    </td>
+                    <td className="!text-right">{money(m.payment?.pilotEarnings)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
     </div>
   );
 }

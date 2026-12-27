@@ -1,6 +1,4 @@
 export type PilotStatus = "ACTIVE" | "INACTIVE" | "ON_MISSION" | "SUSPENDED" | string;
-export type MissionResult =
-  "Active" | "Completed" | "Pending" | "Cancelled" | "Scheduled" | "Failed";
 
 /**
  * Backend Live Pilot Item shape matching GET /pilots
@@ -93,56 +91,15 @@ export interface PilotDetailsResponse {
   };
 }
 
-export interface PilotPerformance {
-  pilot: string;
-  missions: number;
-  rating: number;
-  onTime: string;
-  flightHours: string;
-}
-
-export interface PilotMission {
-  id: string;
-  field: string;
-  date: string;
-  result: MissionResult;
-}
-
-export interface PilotDocument {
-  id: string;
-  title: string;
-  issueDate?: string;
-  expiryDate?: string;
-  docNumber?: string;
-  fileSize?: string;
-}
-
-export interface PilotDroneDetails {
-  model: string;
-  tankCapacity: string;
-  maxSpeed: string;
-  lastServiced: string;
-  batteryHealth?: string;
-}
-
-export interface DetailedPilotInfo {
-  pilotId: string | number;
-  name: string;
-  initials: string;
+/** One row of GET /pilots/:id/missions */
+export interface PilotMissionItem {
+  missionId: number;
+  requestId: number;
+  requestCode: string;
+  serviceType: string;
+  preferredDate: string;
   status: string;
-  license: string;
-  experience: string;
-  phone: string;
-  email: string;
-  rating: number;
-  reviewsCount: number;
-  missionsCount: number;
-  flightHours: string;
-  serviceArea?: [number, number][] | [number, number] | any;
-  activeMissionsCount?: number;
-  certificates?: string[];
-  performanceData?: { label: string; value: number }[];
-  missionHistory: PilotMission[];
-  documents?: PilotDocument[];
-  drone?: PilotDroneDetails;
+  completedAt?: string | null;
+  field?: { id: number; fieldName: string; district?: string };
+  payment?: { pilotEarnings?: number };
 }

@@ -1,4 +1,3 @@
-
 export interface ApiVraMap {
   status: "NOT_REQUESTED" | "REQUESTED" | "UPLOADED" | string;
   requestedAt?: string;
@@ -14,7 +13,25 @@ export interface ApiVraMap {
 
 import type { Priority } from "./common";
 
-export type ApiRequestStatus = "PENDING" | "ASSIGNED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+// These mirror the enums in the database schema
+export type ApiRequestStatus =
+  "PENDING" | "ASSIGNED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "REJECTED";
+export type ServiceType = "FERTILIZING" | "DRONE_MAPPING";
+export type RequestPriority = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type ApiPaymentStatus = "PENDING" | "COMPLETED" | "FAILED" | "REFUNDED";
+export type ApiPayoutStatus = "UNSETTLED" | "QUEUED" | "SETTLED";
+
+/** Created by the server when the farmer confirms the job is finished */
+export interface ApiPayment {
+  paymentId: number;
+  totalAmount: number;
+  companyCommission: number;
+  pilotEarnings: number;
+  paymentStatus: ApiPaymentStatus;
+  payoutStatus: ApiPayoutStatus;
+  paymentMethod?: string | null;
+  paidAt?: string | null;
+}
 
 export interface ApiFarmer {
   userId: number;
@@ -53,6 +70,10 @@ export interface ApiMission {
   startedAt?: string | null;
   completedAt?: string | null;
   pilot?: ApiAssignedPilot | null;
+  /** JSON text the pilot app writes: response, start/finish requests and map details */
+  pilotNotes?: string | null;
+  vra?: ApiVraMap | null;
+  payment?: ApiPayment | null;
 }
 
 export interface ApiServiceRequestItem {
@@ -118,13 +139,11 @@ export interface CandidatePilot {
   mobile?: string;
   licenceNumber?: string;
   rating: number;
-  totalMissions: number;
-  completedMissions?: number;
+  completedMissions: number;
   totalFlightHours?: number;
   distanceKm: number;
   matchScore: number;
   status?: string;
-  availabilityStatus?: string;
   coverageType?: string;
   recommendationBadge?: string;
   scoreBreakdown?: ScoreBreakdown;
@@ -147,8 +166,6 @@ export interface CandidatePilotsData {
   };
   totalCandidates?: number;
   candidates?: CandidatePilot[];
-  candidatePilots?: CandidatePilot[];
-  pilots?: CandidatePilot[];
 }
 
 export interface CandidatePilotsResponse {
@@ -166,12 +183,11 @@ export interface AssignPilotResponse {
   };
 }
 
+/** The server takes the area and crop from the field itself */
 export interface CostEstimationParams {
   fieldId?: number;
-  area?: number;
-  cropType?: string;
-  serviceType?: "FERTILIZING" | "DRONE_MAPPING" | "PRECISION_SPRAYING" | "PEST_CONTROL_SPRAY" | "SEED_BROADCASTING" | string;
-  priority?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | string;
+  serviceType: ServiceType;
+  priority: RequestPriority;
 }
 
 export interface CostEstimationBreakdown {

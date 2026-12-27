@@ -6,6 +6,7 @@ import type {
   PilotProfileDetailDTO,
   PilotDetailsResponse,
   PilotStatus,
+  PilotMissionItem,
 } from "@/types/pilot";
 
 export const pilotApi = baseApi.injectEndpoints({
@@ -51,61 +52,70 @@ export const pilotApi = baseApi.injectEndpoints({
       providesTags: (_result, _error, id) => [{ type: "Pilots" as const, id }],
     }),
 
-    updatePilotStatus: builder.mutation<
-      ApiPilotItem,
-      { id: number | string; status: PilotStatus }
-    >({
-      query: ({ id, status }) => ({
-        url: `/pilots/${id}/status`,
-        method: "PATCH",
-        body: { status },
-      }),
-      transformResponse: (response: { status: string; data: ApiPilotItem }) => response.data,
-      async onQueryStarted({ id, status }, { dispatch, queryFulfilled, getState }) {
-        const patches: Array<{ undo: () => void }> = [];
-        const state = getState() as any;
-        const queries = state?.api?.queries || {};
-
-        // Find all cached getPilots query args and update them optimistically
-        Object.keys(queries).forEach((queryKey) => {
-          if (queryKey.startsWith("getPilots(")) {
-            const originalArgs = queries[queryKey]?.originalArgs;
-            const patch = dispatch(
-              pilotApi.util.updateQueryData("getPilots", originalArgs, (draft) => {
-                const targetPilot = draft.pilots?.find(
-                  (p) => p.userId === Number(id) || String(p.userId) === String(id),
-                );
-                if (targetPilot) {
-                  targetPilot.status = status;
-                }
-              }),
-            );
-            patches.push(patch);
-          }
-        });
-
-        // Also update getPilotById single query cache if present
-        const detailPatch = dispatch(
-          pilotApi.util.updateQueryData("getPilotById", id, (draft) => {
-            if (draft) {
-              draft.status = status;
-            }
-          }),
-        );
-        patches.push(detailPatch);
-
-        try {
-          await queryFulfilled;
-        } catch {
-          // Revert all optimistic modifications if the mutation fails
-          patches.forEach((p) => p.undo());
-        }
-      },
-      invalidatesTags: (_result, _error, { id }) => [
+    getPilotMissions: builder.query<PilotMissionItem[], number>({
+      query: (id) => ({ url: `/pilots/${id}/missions`, params: { limit: 100 } }),
+      transformResponse: (response: { data: { missions?: PilotMissionItem[] } }) =>
+        response.data.missions ?? [],
+      providesTags: (_result, _error, id) => [
         { type: "Pilots" as const, id },
-        { type: "Pilots" as const, id: "LIST" },
+        { type: "Requests" as const, id: "LIST" },
       ],
     }),
+
+    updatePilotStatus: builder.mutation<ApiPilotItem, { id: number | string; status: PilotStatus }>(
+      {
+        query: ({ id, status }) => ({
+          url: `/pilots/${id}/status`,
+          method: "PATCH",
+          body: { status },
+        }),
+        transformResponse: (response: { status: string; data: ApiPilotItem }) => response.data,
+        async onQueryStarted({ id, status }, { dispatch, queryFulfilled, getState }) {
+          const patches: Array<{ undo: () => void }> = [];
+          const state = getState() as any;
+          const queries = state?.api?.queries || {};
+
+          // Find all cached getPilots query args and update them optimistically
+          Object.keys(queries).forEach((queryKey) => {
+            if (queryKey.startsWith("getPilots(")) {
+              const originalArgs = queries[queryKey]?.originalArgs;
+              const patch = dispatch(
+                pilotApi.util.updateQueryData("getPilots", originalArgs, (draft) => {
+                  const targetPilot = draft.pilots?.find(
+                    (p) => p.userId === Number(id) || String(p.userId) === String(id),
+                  );
+                  if (targetPilot) {
+                    targetPilot.status = status;
+                  }
+                }),
+              );
+              patches.push(patch);
+            }
+          });
+
+          // Also update getPilotById single query cache if present
+          const detailPatch = dispatch(
+            pilotApi.util.updateQueryData("getPilotById", id, (draft) => {
+              if (draft) {
+                draft.status = status;
+              }
+            }),
+          );
+          patches.push(detailPatch);
+
+          try {
+            await queryFulfilled;
+          } catch {
+            // Revert all optimistic modifications if the mutation fails
+            patches.forEach((p) => p.undo());
+          }
+        },
+        invalidatesTags: (_result, _error, { id }) => [
+          { type: "Pilots" as const, id },
+          { type: "Pilots" as const, id: "LIST" },
+        ],
+      },
+    ),
 
     deletePilot: builder.mutation<{ success: boolean; message?: string }, number | string>({
       query: (id) => ({
@@ -122,24 +132,20 @@ export const pilotApi = baseApi.injectEndpoints({
           if (queryKey.startsWith("getPilots(")) {
             const originalArgs = queries[queryKey]?.originalArgs;
             const patch = dispatch(
-              pilotApi.util.updateQueryData(
-                "getPilots" as any,
-                originalArgs,
-                (draft: any) => {
-                  if (draft && Array.isArray(draft.pilots)) {
-                    draft.pilots = draft.pilots.filter(
-                      (p: any) =>
-                        p.userId !== Number(id) &&
-                        String(p.userId) !== String(id) &&
-                        p.id !== Number(id) &&
-                        String(p.id) !== String(id),
-                    );
-                    if (draft.pagination && draft.pagination.total > 0) {
-                      draft.pagination.total = draft.pagination.total - 1;
-                    }
+              pilotApi.util.updateQueryData("getPilots" as any, originalArgs, (draft: any) => {
+                if (draft && Array.isArray(draft.pilots)) {
+                  draft.pilots = draft.pilots.filter(
+                    (p: any) =>
+                      p.userId !== Number(id) &&
+                      String(p.userId) !== String(id) &&
+                      p.id !== Number(id) &&
+                      String(p.id) !== String(id),
+                  );
+                  if (draft.pagination && draft.pagination.total > 0) {
+                    draft.pagination.total = draft.pagination.total - 1;
                   }
-                },
-              ),
+                }
+              }),
             );
             patches.push(patch);
           }
@@ -157,6 +163,7 @@ export const pilotApi = baseApi.injectEndpoints({
 
 export const {
   useGetPilotsQuery,
+  useGetPilotMissionsQuery,
   useLazyGetPilotsQuery,
   useGetPilotByIdQuery,
   useLazyGetPilotByIdQuery,

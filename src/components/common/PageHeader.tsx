@@ -2,28 +2,25 @@ import { memo, type ReactNode } from "react";
 
 export interface PageHeaderProps {
   title: string;
-  description?: string;
+  /** Short live summary, e.g. "14 requests". Skip it when there is nothing useful to say. */
+  meta?: ReactNode;
   actions?: ReactNode;
   className?: string;
 }
 
 export const PageHeader = memo(function PageHeader({
   title,
-  description,
+  meta,
   actions,
   className = "",
 }: PageHeaderProps) {
   return (
-    <div
-      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 font-sans ${className}`}
-    >
-      <div>
-        <h1 className="text-3xl font-medium tracking-tight text-slate-900 font-display">{title}</h1>
-        {description && (
-          <p className="text-slate-400 text-xs md:text-sm mt-1 font-normal">{description}</p>
-        )}
+    <div className={`flex flex-wrap items-center justify-between gap-4 min-h-10 pb-1 ${className}`}>
+      <div className="flex items-baseline gap-3 min-w-0">
+        <h1 className="text-[28px] leading-tight font-semibold text-slate-900">{title}</h1>
+        {meta && <span className="text-sm text-slate-500 tabular-nums">{meta}</span>}
       </div>
-      {actions && <div className="flex items-center gap-3 shrink-0">{actions}</div>}
+      {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
     </div>
   );
 });

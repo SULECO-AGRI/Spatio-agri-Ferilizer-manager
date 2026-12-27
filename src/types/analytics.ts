@@ -128,3 +128,11 @@ export interface ApiResponse<T> {
   message?: string;
   data: T;
 }
+
+export interface PilotPerformanceTableParams {
+  page?: number;
+  limit?: number;
+  sortBy?: string;
+  sortOrder?: "asc" | "desc";
+  search?: string;
+}

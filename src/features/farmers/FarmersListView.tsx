@@ -1,368 +1,181 @@
 import { useState } from "react";
+import { Trash2 } from "lucide-react";
 import {
-  ChevronRight,
-  ChevronLeft,
-  Search,
-  User,
-  MapPin,
-  RefreshCw,
-  AlertCircle,
-  Loader2,
-  Trash2,
-  CheckCircle2,
-} from "lucide-react";
-import { PageHeader, RefreshButton } from "@/components/common";
+  ConfirmDelete,
+  EmptyState,
+  ErrorBanner,
+  IconButton,
+  PageHeader,
+  Pagination,
+  Panel,
+  RefreshButton,
+  SkeletonRows,
+  TableToolbar,
+  Toast,
+  type ToastData,
+} from "@/components/common";
+import { useLanguage } from "@/context/LanguageContext";
+import { useText } from "@/hooks/useText";
+import type { TabId } from "@/types";
 import { useFarmers } from "./hooks/useFarmers";
 import { FarmerProfileView } from "./FarmerProfileView";
-import { DeleteFarmerDialog } from "./components/DeleteFarmerDialog";
-import { useLanguage } from "@/context/LanguageContext";
-import type { ApiFarmerItem } from "@/types/farmer";
 
 interface FarmersListViewProps {
-  initialFarmerId?: string | number | null;
-  onViewProfile?: (farmerId: string | number) => void;
+  selectedId: number | null;
+  onSelect: (id: number | null) => void;
+  onOpen: (tab: TabId, id?: number) => void;
 }
 
-export function FarmersListView({ initialFarmerId, onViewProfile }: FarmersListViewProps) {
-  const {
-    farmers,
-    pagination,
-    totalCount,
-    isLoading,
-    isFetching,
-    isError,
-    error,
-    refetch,
-    searchQuery,
-    setSearchQuery,
-    page,
-    setPage,
-    selectedFarmerId,
-    selectedFarmer,
-    selectFarmer,
-    clearSelectedFarmer,
-    deleteFarmer,
-    deletingFarmerId,
-  } = useFarmers({ initialFarmerId });
-
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  const [farmerToDelete, setFarmerToDelete] = useState<ApiFarmerItem | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 4000);
-  };
-
-  const handleOpenDelete = (farmer: ApiFarmerItem, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setFarmerToDelete(farmer);
-    setIsDeleteDialogOpen(true);
-  };
-
-  const handleDeleteConfirm = async (farmerId: number | string) => {
-    await deleteFarmer(farmerId);
-    showToast("Farmer profile deleted successfully.");
-  };
-
-  const handleView = (id: string | number) => {
-    if (onViewProfile) {
-      onViewProfile(id);
-    } else {
-      selectFarmer(id);
-    }
-  };
-
-  const formatMemberYear = (memberSince?: string): string => {
-    if (!memberSince) return "N/A";
-    const date = new Date(memberSince);
-    return isNaN(date.getFullYear()) ? memberSince : String(date.getFullYear());
-  };
-
-  if (selectedFarmerId && selectedFarmer) {
-    return (
-      <FarmerProfileView
-        farmer={selectedFarmer}
-        fields={[]}
-        serviceHistory={[]}
-        onBack={clearSelectedFarmer}
-        onDelete={async () => {
-          await deleteFarmer(selectedFarmer.userId);
-          showToast("Farmer profile deleted successfully.");
-        }}
-      />
-    );
-  }
-
-  const { dict, isSinhala } = useLanguage();
+export function FarmersListView({ selectedId, onSelect, onOpen }: FarmersListViewProps) {
+  const { dict } = useLanguage();
+  const t = useText();
+  const state = useFarmers();
+  const [deleting, setDeleting] = useState<{ userId: number; fullName: string } | null>(null);
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const labels = dict.admin.farmers;
 
   return (
-    <div className={`space-y-6 font-sans ${isSinhala ? "font-sinhala" : ""}`}>
-      <PageHeader
-        title={dict.admin.farmers.title}
-        description={dict.admin.farmers.description}
-      />
-
-      {/* Toolbar with Search and Refetch */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="text-xs text-slate-500 font-normal">
-          {isSinhala ? "මුළු ලියාපදිංචි:" : "Total Registered:"} <span className="font-medium text-slate-800">{totalCount}</span>
-        </div>
-
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-72">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={dict.admin.farmers.searchPlaceholder}
-              className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200/80 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/50 transition-all shadow-xs"
-            />
-          </div>
-
-          <RefreshButton
-            variant="iconOnly"
-            onRefresh={() => refetch()}
-            isLoading={isLoading}
-            isFetching={isFetching}
-            title={dict.common.refresh}
+    <>
+      {selectedId !== null ? (
+        <FarmerProfileView
+          farmerId={selectedId}
+          onBack={() => onSelect(null)}
+          onDelete={setDeleting}
+          onOpen={onOpen}
+        />
+      ) : (
+        <div className="space-y-6">
+          <PageHeader
+            title={labels.title}
+            meta={state.isLoading ? undefined : state.total}
+            actions={
+              <RefreshButton
+                onRefresh={state.refetch}
+                isFetching={state.isFetching}
+                label={dict.common.refresh}
+              />
+            }
           />
-        </div>
-      </div>
-
-      {/* Error state banner */}
-      {isError && (
-        <div className="p-4 bg-red-50/70 border border-red-200/80 rounded-2xl flex items-center justify-between gap-3 text-xs text-red-700">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
-            <span>{error || "Failed to load farmers from server."}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="px-3 py-1 bg-red-100 hover:bg-red-200 rounded-lg font-medium text-red-800 transition-colors cursor-pointer"
-          >
-            {dict.common.retry}
-          </button>
-        </div>
-      )}
-
-      {/* Table Container */}
-      <div className="overflow-x-auto bg-white border border-slate-200/80 rounded-2xl shadow-xs">
-        <table className="w-full text-left border-collapse min-w-[760px]">
-          <thead>
-            <tr className="border-b border-slate-100 text-slate-400 text-xs font-normal bg-slate-50/50">
-              <th className="p-4 pl-6">{dict.admin.farmers.farmer}</th>
-              <th className="p-4">{isSinhala ? "ප්‍රදේශය" : "Location"}</th>
-              <th className="p-4">{dict.admin.farmers.nic}</th>
-              <th className="p-4 text-center">{isSinhala ? "වගා බිම් / ප්‍රමාණය" : "Fields / Area"}</th>
-              <th className="p-4 text-center">{isSinhala ? "සේවා ඉල්ලීම්" : "Service Requests"}</th>
-              <th className="p-4 text-center">{isSinhala ? "ලියාපදිංචි වර්ෂය" : "Member Since"}</th>
-              <th className="p-4 pr-6 text-right">{dict.common.actions}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100/60 text-sm">
-            {isLoading ? (
-              <tr>
-                <td colSpan={7} className="p-16 text-center">
-                  <div className="flex items-center justify-center min-h-[300px]">
-                    <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
-                  </div>
-                </td>
-              </tr>
-            ) : farmers.length > 0 ? (
-              farmers.map((farmer) => {
-                const initials =
-                  farmer.fullName
-                    ?.split(" ")
-                    .map((n) => n[0])
-                    .slice(0, 2)
-                    .join("")
-                    .toUpperCase() || "FR";
-
-                const fieldCount = farmer.totalFields ?? 0;
-                const areaCount = Number(farmer.totalArea ?? 0);
-                const reqCount = farmer.totalServiceRequests ?? 0;
-
-                return (
-                  <tr
-                    key={farmer.userId}
-                    onClick={() => handleView(farmer.userId)}
-                    className="hover:bg-slate-50/60 transition-colors cursor-pointer group"
-                  >
-                    {/* Farmer Name & Email (Raw / untranslated as requested) */}
-                    <td className="p-4 pl-6">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-200/60 text-emerald-800 font-medium text-xs flex items-center justify-center shrink-0">
-                          {initials}
-                        </div>
-                        <div>
-                          <div className="text-slate-900 font-medium text-xs sm:text-sm group-hover:text-emerald-950 transition-colors">
-                            {farmer.fullName || (isSinhala ? "නොදන්නා ගොවියා" : "Unnamed Farmer")}
-                          </div>
-                          <div className="text-slate-400 text-xs truncate max-w-[200px]">
-                            {farmer.email}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Location (Raw place name / untranslated as requested) */}
-                    <td className="p-4">
-                      <div className="flex items-center gap-1.5 text-slate-600 text-xs">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span>{farmer.address || "Sri Lanka"}</span>
-                      </div>
-                    </td>
-
-                    {/* NIC */}
-                    <td className="p-4 text-slate-500 font-mono text-xs">{farmer.nic || "N/A"}</td>
-
-                    {/* Fields & Area */}
-                    <td className="p-4 text-center">
-                      <div className="text-xs font-medium text-slate-800">
-                        {fieldCount} {isSinhala ? "බිම් කොටස්" : (fieldCount === 1 ? "parcel" : "parcels")}
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        {areaCount > 0 ? `${areaCount.toFixed(1)} ha` : "0.0 ha"}
-                      </div>
-                    </td>
-
-                    {/* Service Requests */}
-                    <td className="p-4 text-center">
-                      <span
-                        className={`inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-normal ${
-                          reqCount > 0
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-medium"
-                            : "bg-slate-50 text-slate-400 border border-slate-100"
-                        }`}
-                      >
-                        {reqCount}
-                      </span>
-                    </td>
-
-                    {/* Member Since Year */}
-                    <td className="p-4 text-center text-xs text-slate-600 font-normal">
-                      {formatMemberYear(farmer.memberSince)}
-                    </td>
-
-                    {/* Actions */}
-                    <td className="p-4 pr-6 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleView(farmer.userId);
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 text-xs font-normal transition-colors cursor-pointer"
-                          title={dict.admin.farmers.viewProfile}
-                        >
-                          <span>{dict.admin.farmers.viewProfile}</span>
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => handleOpenDelete(farmer, e)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                          title={dict.common.delete}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            ) : (
-              // Empty State
-              <tr>
-                <td colSpan={7} className="p-12 text-center text-slate-400 font-normal">
-                  <User className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                  <p className="text-sm font-medium text-slate-700 mb-1">{dict.admin.farmers.noFarmers}</p>
-                  <p className="text-xs text-slate-400">
-                    {searchQuery
-                      ? (isSinhala ? `"${searchQuery}" සෙවුමට ගැළපෙන ගොවීන් හමු නොවීය.` : `No registered farmers matched "${searchQuery}".`)
-                      : (isSinhala ? "පද්ධතියේ ලියාපදිංචි ගොවීන් නොමැත." : "No farmers registered in the system.")}
-                  </p>
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-3 bg-emerald-900 text-white text-xs font-medium rounded-xl shadow-lg animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
-      {/* Delete Confirmation Dialog */}
-      <DeleteFarmerDialog
-        isOpen={isDeleteDialogOpen}
-        farmer={farmerToDelete}
-        onClose={() => {
-          setIsDeleteDialogOpen(false);
-          setFarmerToDelete(null);
-        }}
-        onConfirm={handleDeleteConfirm}
-        isDeleting={deletingFarmerId === farmerToDelete?.userId}
-      />
-
-      {/* Pagination Footer */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400 font-normal">
-        <div>
-          {isSinhala ? (
-            <>
-              ගොවීන් <span className="font-medium text-slate-700">{totalCount}</span> න්{" "}
-              <span className="font-medium text-slate-700">{farmers.length}</span> ක් පෙන්වයි
-              {pagination.totalPages > 1 && ` (පිටුව ${pagination.page} / ${pagination.totalPages})`}
-            </>
-          ) : (
-            <>
-              Showing {farmers.length} of {totalCount} farmers
-              {pagination.totalPages > 1 && ` (Page ${pagination.page} of ${pagination.totalPages})`}
-            </>
+          {state.isError && (
+            <ErrorBanner
+              message={t("Farmers could not be loaded.", "ගොවීන් පූරණය කළ නොහැකි විය.")}
+              onRetry={state.refetch}
+            />
           )}
+          <Panel flush>
+            <TableToolbar
+              searchQuery={state.searchQuery}
+              onSearchChange={state.setSearchQuery}
+              searchPlaceholder={t("Name, phone or address", "නම, දුරකථනය හෝ ලිපිනය")}
+            />
+            {!state.isLoading && state.farmers.length === 0 ? (
+              !state.isError && <EmptyState title={labels.noFarmers} />
+            ) : (
+              <div
+                className={`overflow-x-auto ${state.isFetching && !state.isLoading ? "opacity-60" : ""}`}
+              >
+                <table className="data-table min-w-[820px]" aria-busy={state.isLoading}>
+                  <thead>
+                    <tr>
+                      <th>{labels.farmer}</th>
+                      <th>{labels.contact}</th>
+                      <th>{t("Address", "ලිපිනය")}</th>
+                      <th className="!text-right">{labels.fieldsRegistered}</th>
+                      <th className="!text-right">{dict.admin.fields.area}</th>
+                      <th className="!text-right">{t("Requests", "ඉල්ලීම්")}</th>
+                      <th>
+                        <span className="sr-only">{dict.common.actions}</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {state.isLoading ? (
+                      <SkeletonRows rows={6} cols={7} />
+                    ) : (
+                      state.farmers.map((farmer) => (
+                        <tr
+                          key={farmer.userId}
+                          className="is-link"
+                          onClick={() => onSelect(farmer.userId)}
+                        >
+                          <td>
+                            <button
+                              type="button"
+                              className="text-left font-medium text-slate-900 hover:underline"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelect(farmer.userId);
+                              }}
+                            >
+                              {farmer.fullName}
+                            </button>
+                            <div className="text-[13px] text-slate-500">{farmer.nic}</div>
+                          </td>
+                          <td>
+                            <div className="text-slate-800">{farmer.mobile}</div>
+                            <div className="text-[13px] text-slate-500">{farmer.email}</div>
+                          </td>
+                          <td className="text-slate-700 max-w-64 truncate">
+                            {farmer.address || "–"}
+                          </td>
+                          <td className="!text-right">{farmer.totalFields ?? 0}</td>
+                          <td className="!text-right whitespace-nowrap">
+                            {t(
+                              `${+Number(farmer.totalArea ?? 0).toFixed(1)} acres`,
+                              `අක්කර ${+Number(farmer.totalArea ?? 0).toFixed(1)}`,
+                            )}
+                          </td>
+                          <td className="!text-right">{farmer.totalServiceRequests ?? 0}</td>
+                          <td className="!text-right" onClick={(e) => e.stopPropagation()}>
+                            <IconButton
+                              tone="danger"
+                              label={`${dict.common.delete} ${farmer.fullName}`}
+                              onClick={() => setDeleting(farmer)}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </IconButton>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <Pagination
+              page={state.page}
+              limit={state.limit}
+              total={state.total}
+              totalPages={state.totalPages}
+              onPageChange={state.setPage}
+              onLimitChange={(n) => {
+                state.setLimit(n);
+                state.setPage(1);
+              }}
+            />
+          </Panel>
         </div>
+      )}
 
-        {pagination.totalPages > 1 && (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPage(page - 1)}
-              disabled={!pagination.hasPrevPage || isLoading}
-              className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-200/80 rounded-lg text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 disabled:pointer-events-none transition-colors shadow-xs cursor-pointer"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              <span>{isSinhala ? "පෙර" : "Previous"}</span>
-            </button>
-
-            <span className="px-3 py-1 text-slate-700 font-medium">
-              {pagination.page} / {pagination.totalPages}
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setPage(page + 1)}
-              disabled={!pagination.hasNextPage || isLoading}
-              className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-slate-200/80 rounded-lg text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 disabled:pointer-events-none transition-colors shadow-xs cursor-pointer"
-            >
-              <span>{isSinhala ? "ඊළඟ" : "Next"}</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
+      <ConfirmDelete
+        open={deleting !== null}
+        title={t(`Delete ${deleting?.fullName}?`, `${deleting?.fullName} මකන්නද?`)}
+        onClose={() => setDeleting(null)}
+        onConfirm={async () => {
+          if (!deleting) return;
+          await state.deleteFarmer(deleting.userId);
+          if (selectedId === deleting.userId) onSelect(null);
+          setToast({ message: t("Farmer deleted", "ගොවියා මකන ලදී") });
+        }}
+      >
+        {t(
+          "Their account, fields and requests will be removed. This cannot be undone.",
+          "ඔවුන්ගේ ගිණුම, බිම් සහ ඉල්ලීම් ඉවත් වේ. මෙය ආපසු හැරවිය නොහැක.",
         )}
-      </div>
-    </div>
+      </ConfirmDelete>
+      <Toast toast={toast} onClose={() => setToast(null)} />
+    </>
   );
 }
 
 export default FarmersListView;
-

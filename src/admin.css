@@ -1,0 +1,385 @@
+/* ==========================================================================
+   Admin workspace theme.
+   Scoped to .admin-ui, so the landing page and login popup are unaffected.
+   ========================================================================== */
+.admin-ui {
+  --admin-ink: #10211a;
+  --admin-ink-soft: #20382d;
+  --admin-line: #e6eae7;
+  --admin-canvas: #f4f6f4;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Job status colours. Always shown together with a label. */
+  --st-pending: #b45309;
+  --st-assigned: #2563c9;
+  --st-progress: #15794a;
+  --st-done: #64706a;
+  --st-cancelled: #b42318;
+
+  /* Neutrals with a slight green cast; 400 and darker are readable as text */
+  --color-slate-50: #f7f9f7;
+  --color-slate-100: #eef2ef;
+  --color-slate-200: #e2e7e3;
+  --color-slate-300: #cbd3cd;
+  --color-slate-400: #66736b;
+  --color-slate-500: #57645c;
+  --color-slate-600: #435048;
+  --color-slate-700: #323d36;
+  --color-slate-800: #212b25;
+  --color-slate-900: #10211a;
+  --color-slate-950: #0a1510;
+
+  --color-emerald-50: #ecf7f0;
+  --color-emerald-100: #d8efe1;
+  --color-emerald-200: #b5dfc6;
+  --color-emerald-300: #84c8a0;
+  --color-emerald-400: #4aa876;
+  --color-emerald-500: #258c58;
+  --color-emerald-600: #15794a;
+  --color-emerald-700: #11643c;
+  --color-emerald-800: #0f5032;
+  --color-emerald-900: #0d3d27;
+  --color-emerald-950: #0a2a1b;
+
+  background: var(--admin-canvas);
+  color: var(--color-slate-800);
+  font-family: "Geist", var(--font-sans);
+  font-size: 14px;
+  accent-color: var(--color-emerald-600);
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-slate-300) transparent;
+}
+
+.admin-ui.font-sinhala {
+  font-family: var(--font-sinhala);
+}
+
+.admin-ui :is(h1, h2, h3, h4) {
+  font-family: inherit;
+  letter-spacing: -0.012em;
+}
+.admin-ui h1 {
+  letter-spacing: -0.03em;
+}
+.admin-ui.font-sinhala :is(h1, h2, h3, h4) {
+  letter-spacing: 0;
+}
+
+.admin-ui .font-display {
+  font-family: inherit;
+}
+
+/* Codes and numbers use the text face with aligned digits */
+.admin-ui .font-mono,
+.admin-ui table {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sentence-case labels at readable sizes */
+.admin-ui .uppercase {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.admin-ui :is([class*="text-[9px]"], [class*="text-[10px]"], [class*="text-[11px]"]) {
+  font-size: 12px;
+}
+.admin-ui .text-xs {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* One corner scale: 12px controls, 24px cards */
+.admin-ui :is(.rounded-lg, .rounded-xl) {
+  border-radius: 12px;
+}
+.admin-ui :is(.rounded-2xl, .rounded-3xl) {
+  border-radius: 24px;
+}
+
+/* Surfaces --------------------------------------------------------------- */
+.admin-ui .card {
+  background: #fff;
+  border-radius: 24px;
+  box-shadow:
+    0 0 0 1px rgb(16 33 26 / 0.045),
+    0 1px 2px rgb(16 33 26 / 0.03),
+    0 16px 32px -24px rgb(16 33 26 / 0.18);
+}
+.admin-ui .card-link {
+  transition:
+    box-shadow 0.35s var(--ease),
+    translate 0.35s var(--ease);
+}
+.admin-ui .card-link:hover {
+  translate: 0 -3px;
+  box-shadow:
+    0 0 0 1px rgb(16 33 26 / 0.07),
+    0 2px 4px rgb(16 33 26 / 0.03),
+    0 28px 40px -26px rgb(16 33 26 / 0.34);
+}
+
+/* Floating layers: menus, map controls, toasts */
+.admin-ui .floating {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 1px rgb(16 33 26 / 0.07),
+    0 16px 40px -12px rgb(16 33 26 / 0.24);
+}
+
+.admin-ui .topbar {
+  background: color-mix(in srgb, var(--admin-canvas) 82%, transparent);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+
+/* The moving highlight behind the chosen item of a menu or filter */
+.admin-ui .sliding-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.admin-ui .sliding-pill.is-ready {
+  transition:
+    transform 0.42s var(--ease),
+    width 0.42s var(--ease),
+    height 0.42s var(--ease);
+}
+
+/* Controls --------------------------------------------------------------- */
+.admin-ui .btn {
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease,
+    scale 0.2s var(--ease);
+}
+.admin-ui .btn:active:not(:disabled) {
+  scale: 0.97;
+}
+
+.admin-ui :is(button, a, input, select, textarea, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--color-emerald-600);
+  outline-offset: 2px;
+}
+
+.admin-ui :is(.input, .control) {
+  border: 1px solid var(--color-slate-300);
+  border-radius: 12px;
+  background-color: #fff;
+  font-size: 14px;
+  color: var(--color-slate-900);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.admin-ui .input {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 13px;
+}
+.admin-ui .control {
+  height: 40px;
+  padding: 0 14px;
+}
+.admin-ui :is(.input, .control):hover:not(:disabled) {
+  border-color: #a9b5ad;
+}
+.admin-ui :is(.input, .control):focus {
+  outline: none;
+  border-color: var(--color-emerald-600);
+  box-shadow: 0 0 0 4px rgb(21 121 74 / 0.13);
+}
+.admin-ui :is(.input, .control)::placeholder {
+  color: var(--color-slate-400);
+}
+.admin-ui .input:disabled {
+  background-color: var(--color-slate-50);
+  color: var(--color-slate-500);
+}
+.admin-ui select {
+  appearance: none;
+  padding-right: 34px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%2357645c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 13px center;
+  cursor: pointer;
+}
+
+/* Data tables ------------------------------------------------------------ */
+.admin-ui .data-table {
+  /* Holds the hidden header labels, which would otherwise widen the page on phones */
+  position: relative;
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 14px;
+}
+.admin-ui .data-table th {
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--color-slate-500);
+  border-bottom: 1px solid var(--admin-line);
+  white-space: nowrap;
+}
+.admin-ui .data-table td {
+  padding: 15px 14px;
+  border-bottom: 1px solid var(--color-slate-100);
+  vertical-align: middle;
+  transition: background-color 0.18s ease;
+}
+.admin-ui .data-table :is(th, td):first-child {
+  padding-left: 24px;
+}
+.admin-ui .data-table :is(th, td):last-child {
+  padding-right: 24px;
+}
+.admin-ui .data-table tbody tr {
+  animation: admin-fade 0.4s ease backwards;
+}
+.admin-ui .data-table tbody tr:nth-child(2) {
+  animation-delay: 30ms;
+}
+.admin-ui .data-table tbody tr:nth-child(3) {
+  animation-delay: 60ms;
+}
+.admin-ui .data-table tbody tr:nth-child(4) {
+  animation-delay: 90ms;
+}
+.admin-ui .data-table tbody tr:nth-child(5) {
+  animation-delay: 120ms;
+}
+.admin-ui .data-table tbody tr:nth-child(6) {
+  animation-delay: 150ms;
+}
+.admin-ui .data-table tbody tr:nth-child(n + 7) {
+  animation-delay: 180ms;
+}
+.admin-ui .data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.admin-ui .data-table tbody tr.is-link {
+  cursor: pointer;
+}
+.admin-ui .data-table tbody tr.is-link:hover td {
+  background: var(--color-slate-50);
+}
+
+/* Loading ---------------------------------------------------------------- */
+.admin-ui .skeleton {
+  border-radius: 10px;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.75) 50%, transparent 70%)
+    var(--color-slate-200);
+  background-size: 220% 100%;
+  animation: admin-shimmer 1.5s linear infinite;
+}
+
+/* Motion ----------------------------------------------------------------- */
+
+/* Sections of a page arrive one after another. `backwards` leaves no transform
+   behind, so full-screen maps and dialogs inside still cover the window. */
+.admin-ui main > * > :not(.fixed) {
+  animation: admin-rise 0.55s var(--ease) backwards;
+}
+.admin-ui main > * > :nth-child(2) {
+  animation-delay: 50ms;
+}
+.admin-ui main > * > :nth-child(3) {
+  animation-delay: 100ms;
+}
+.admin-ui main > * > :nth-child(4) {
+  animation-delay: 150ms;
+}
+.admin-ui main > * > :nth-child(n + 5) {
+  animation-delay: 200ms;
+}
+
+.admin-ui .grow-up {
+  transform-origin: bottom;
+  animation: admin-grow-up 0.7s var(--ease) backwards;
+}
+.admin-ui .grow-right {
+  transform-origin: left;
+  animation: admin-grow-right 0.8s var(--ease) backwards;
+}
+.admin-ui .late-fade {
+  animation: admin-fade 0.3s ease 0.6s backwards;
+}
+.admin-ui .reveal-right {
+  animation: admin-reveal 1s var(--ease) backwards;
+}
+
+@keyframes admin-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes admin-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes admin-shimmer {
+  from {
+    background-position: 160% 0;
+  }
+  to {
+    background-position: -60% 0;
+  }
+}
+@keyframes admin-grow-up {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes admin-grow-right {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes admin-reveal {
+  from {
+    clip-path: inset(-12px 100% -12px -12px);
+  }
+  to {
+    clip-path: inset(-12px -12px -12px -12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-ui *,
+  .admin-ui *::before,
+  .admin-ui *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Maps ------------------------------------------------------------------- */
+.job-pin {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+  transition: scale 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.job-pin:hover {
+  scale: 1.2;
+}
+.job-pin.is-active {
+  scale: 1.45;
+}
+.admin-ui .leaflet-popup-content-wrapper {
+  border-radius: 14px !important;
+}
+.admin-ui .leaflet-control-attribution {
+  font-size: 10px;
+}

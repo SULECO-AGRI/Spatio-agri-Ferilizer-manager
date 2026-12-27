@@ -1,569 +1,377 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import {
-  Star,
-  RefreshCw,
-  Download,
-  FileSpreadsheet,
-  Clock,
-  ArrowUpDown,
-  ChevronLeft,
-  ChevronRight,
-  Search,
-  AlertCircle,
-} from "lucide-react";
-import { PageHeader, MetricCard, RefreshButton, StatusBadge } from "@/components/common";
-import { BarChart, LineChart } from "@/components/charts";
-import { useReportsAnalytics } from "../hooks/useReportsAnalytics";
+  Button,
+  EmptyState,
+  ErrorBanner,
+  PageHeader,
+  Pagination,
+  Panel,
+  RefreshButton,
+  SearchInput,
+  Skeleton,
+  SkeletonRows,
+  StatStrip,
+  StatusBadge,
+  Toast,
+  type ToastData,
+} from "@/components/common";
+import { ColumnChart } from "@/components/charts";
 import { useLanguage } from "@/context/LanguageContext";
+import { useDebounce } from "@/hooks/useDebounce";
+import { useText } from "@/hooks/useText";
+import { downloadCsv, formatCompact, groupByMonth } from "@/utils";
+import {
+  analyticsApi,
+  useGetCompletedMissionsAnalyticsQuery,
+  useGetPilotPerformanceTableQuery,
+  useGetRevenueAnalyticsQuery,
+} from "@/features/dashboard/api/analyticsApi";
+import { useGetServiceRequestsQuery } from "@/features/requests/api/requestApi";
+import { getBilledAmount, getFinishedDate } from "@/features/requests/utils/requestStage";
+import { useMoney } from "@/features/settings/hooks/useMoney";
+import type { TabId } from "@/types";
 
-function formatNum(val: unknown, fallback = "0"): string {
-  if (typeof val === "number" && !isNaN(val)) {
-    return val.toLocaleString();
-  }
-  if (typeof val === "string" && val.trim() !== "") {
-    return val;
-  }
-  return fallback;
-}
+export function ReportsView({ onOpen }: { onOpen: (tab: TabId, id?: number) => void }) {
+  const { dict } = useLanguage();
+  const t = useText();
+  const { money, withCurrency } = useMoney();
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<{ by: string; order: "asc" | "desc" }>({
+    by: "completedMissions",
+    order: "desc",
+  });
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const limit = 25;
+  const debounced = useDebounce(search.trim(), 300);
 
-function formatRating(val: unknown, fallback = "5.00"): string {
-  if (typeof val === "number" && !isNaN(val)) {
-    return val.toFixed(2);
-  }
-  if (typeof val === "string" && !isNaN(Number(val))) {
-    return Number(val).toFixed(2);
-  }
-  return fallback;
-}
-
-export function ReportsView() {
-  const { dict, isSinhala } = useLanguage();
-  const {
-    summary,
-    completedMissions,
-    revenue,
-    pilotPerformance,
-    farmerGrowth,
-    pilots = [],
-    pagination,
+  const revenue = useGetRevenueAnalyticsQuery();
+  const completed = useGetCompletedMissionsAnalyticsQuery();
+  const jobs = useGetServiceRequestsQuery({
+    status: "COMPLETED",
+    limit: 100,
+    sortBy: "preferredDate",
+    sortOrder: "desc",
+  });
+  const tableParams = {
     page,
-    setPage,
     limit,
-    setLimit,
-    sortBy,
-    handleSort,
-    searchQuery,
-    setSearchQuery,
-    isLoading,
-    isTableLoading,
-    isFetching,
-    isError,
-    error,
-    lastUpdated,
-    refetch,
-    exportToCSV,
-  } = useReportsAnalytics();
+    sortBy: sort.by,
+    sortOrder: sort.order,
+    search: debounced || undefined,
+  };
+  const table = useGetPilotPerformanceTableQuery(tableParams);
+  const [loadAllPilots, { isFetching: isExporting }] =
+    analyticsApi.useLazyGetPilotPerformanceTableQuery();
 
-  // Dynamic Bar Chart data mapped from completed missions
-  const barChartData = useMemo(() => {
-    const thisMonthVal =
-      completedMissions?.completedThisMonth ?? summary?.completedMissions?.value ?? 0;
-    const lastMonthVal = completedMissions?.completedLastMonth ?? 0;
+  const queries = [revenue, completed, jobs, table];
+  const refetch = () => Promise.all(queries.map((q) => q.refetch()));
 
-    return [
-      { label: "M-3", value: 0 },
-      { label: "M-2", value: 0 },
-      { label: isSinhala ? "පසුගිය මස" : "Last Month", value: lastMonthVal },
-      { label: isSinhala ? "මෙම මස" : "This Month", value: thisMonthVal },
-    ];
-  }, [completedMissions, summary, isSinhala]);
+  const { countByMonth, valueByMonth } = useMemo(() => {
+    const list = jobs.data?.requests ?? [];
+    return {
+      countByMonth: groupByMonth(list, getFinishedDate, () => 1, 12),
+      valueByMonth: groupByMonth(list, getFinishedDate, getBilledAmount, 12),
+    };
+  }, [jobs.data]);
+  const isPartial = (jobs.data?.pagination?.total ?? 0) > (jobs.data?.requests?.length ?? 0);
 
-  // Dynamic Line Chart points mapped from revenue analytics
-  const lineChartPoints = useMemo(() => {
-    const totalRev = Number(revenue?.totalRevenue || summary?.revenue?.value || 0);
-    const revThisMonth = Number(
-      revenue?.revenueThisMonth || summary?.revenue?.revenueThisMonth || 0,
-    );
-    const revLastMonth = Number(revenue?.revenueLastMonth || 0);
+  const total = revenue.data?.totalRevenue ?? 0;
+  const pilotShare = total > 0 ? Math.round(((revenue.data?.pilotEarnings ?? 0) / total) * 100) : 0;
+  const growthNote = (value?: number) =>
+    value
+      ? {
+          note: t(
+            `${value > 0 ? "+" : ""}${value}% on last month`,
+            `පසුගිය මාසයට වඩා ${value > 0 ? "+" : ""}${value}%`,
+          ),
+          noteTone: value > 0 ? ("good" as const) : ("bad" as const),
+        }
+      : {};
 
-    const maxRev = Math.max(totalRev, revThisMonth, revLastMonth, 1000);
-    const getY = (val: number) => Math.round(135 - (val / maxRev) * 100);
+  const exportCsv = async () => {
+    try {
+      const { pilots } = await loadAllPilots({ ...tableParams, page: 1, limit: 100 }).unwrap();
+      downloadCsv("pilot-performance", [
+        [
+          "Pilot",
+          "Licence",
+          "Phone",
+          "Email",
+          "Status",
+          "Completed jobs",
+          "Rating",
+          "Flight hours",
+          withCurrency("Earned"),
+        ],
+        ...pilots.map((p) => [
+          p.pilotName,
+          p.licenceNumber,
+          p.mobile,
+          p.email,
+          p.status,
+          p.missions?.completedMissions ?? 0,
+          p.averageRatings,
+          p.flightHours,
+          p.totalEarnings,
+        ]),
+      ]);
+    } catch {
+      setToast({
+        type: "error",
+        message: t("Could not export the list.", "ලැයිස්තුව අපනයනය කළ නොහැකි විය."),
+      });
+    }
+  };
 
-    return [
-      { label: "M-3", x: 60, y: getY(0) },
-      { label: "M-2", x: 180, y: getY(0) },
-      { label: isSinhala ? "පෙර මස" : "Last Mo", x: 300, y: getY(revLastMonth) },
-      { label: isSinhala ? "මෙම මස" : "This Mo", x: 420, y: getY(revThisMonth || totalRev) },
-    ];
-  }, [revenue, summary, isSinhala]);
+  const pilots = table.data?.pilots ?? [];
+  const columns: Array<{ id: string; label: string }> = [
+    { id: "completedMissions", label: t("Completed", "නිම කළ") },
+    { id: "ratings", label: dict.admin.pilots.rating },
+    { id: "totalFlightHours", label: t("Flight hours", "පියාසැරි පැය") },
+  ];
 
-  const currencyStr = revenue?.currency || summary?.revenue?.currency || "LKR";
-  const revenueTotalVal =
-    summary?.revenue?.formatted ||
-    (revenue ? `${currencyStr} ${formatNum(revenue.totalRevenue)}` : "LKR 0");
-  const revenueThisMonthVal = formatNum(
-    summary?.revenue?.revenueThisMonth ?? revenue?.revenueThisMonth ?? 0,
-  );
-  const missionsCountVal =
-    summary?.completedMissions?.formatted ||
-    formatNum(completedMissions?.totalCompletedMissions, "0");
+  const jobsTitle = t("Completed jobs by month", "මාසය අනුව නිම කළ රැකියා");
+  const valueTitle = withCurrency(t("Billed by month", "මාසය අනුව බිල් කළ මුදල"));
+  const none = t("No completed jobs in the last 12 months", "පසුගිය මාස 12 තුළ නිම කළ රැකියා නැත");
 
   return (
-    <div className={`space-y-6 md:space-y-8 font-sans animate-in fade-in duration-300 ${isSinhala ? "font-sinhala" : ""}`}>
-      {/* Header Info & Sync Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <PageHeader
-          title={dict.admin.reports.title || (isSinhala ? "වාර්තා සහ විශ්ලේෂණ" : "Reports & Analytics")}
-          description={dict.admin.reports.description || (isSinhala ? "තත්‍ය කාලීන මෙහෙයුම් ටෙලිමෙට්‍රි, ආදායම් බුද්ධිය, ගුවන් යානා සූදානම සහ පාරිභෝගික වර්ධනය." : "Real-time operational telemetry, revenue intelligence, fleet readiness, and customer growth.")}
-        />
-
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-slate-400 font-mono hidden md:inline-block">
-            {isSinhala ? "යාවත්කාලීනයි: " : "Updated: "}
-            {lastUpdated ? lastUpdated.toLocaleTimeString() : (isSinhala ? "දැන්" : "Just now")}
-          </span>
+    <div className="space-y-6">
+      <PageHeader
+        title={dict.admin.tabs.reports}
+        actions={
           <RefreshButton
-            onRefresh={() => refetch()}
-            isLoading={isLoading || isTableLoading}
-            isFetching={isFetching}
-            label={isSinhala ? "සජීවී දත්ත සමමුහුර්ත කරන්න" : "Sync Live Data"}
-            title={isSinhala ? "සජීවී විශ්ලේෂණ දත්ත යාවත්කාලීන කරන්න" : "Refresh live analytics data"}
+            onRefresh={refetch}
+            isFetching={queries.some((q) => q.isFetching)}
+            label={dict.common.refresh}
           />
-        </div>
-      </div>
-
-      {isError && (
-        <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-          <span>
-            {isSinhala
-              ? "දැනුම්දීම: සජීවී විශ්ලේෂණ තාවකාලිකව විකල්ප ආකාරයෙන් ක්‍රියාත්මක වේ."
-              : `Notice: ${error || "Live analytics temporarily operating in fallback mode."}`}
-          </span>
-        </div>
+        }
+      />
+      {queries.some((q) => q.isError) && (
+        <ErrorBanner
+          message={t("Some figures could not be loaded.", "සමහර දත්ත පූරණය කළ නොහැකි විය.")}
+          onRetry={refetch}
+        />
       )}
 
-      {/* 1. Main 4 KPI Summary Cards (from /api/admin/analytics/summary) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
-        {/* Completed Missions Card */}
-        <MetricCard
-          title={isSinhala ? "සම්පූර්ණ කළ මෙහෙයුම්" : "Completed Missions"}
-          value={isLoading ? "..." : missionsCountVal}
-          footer={
-            isSinhala
-              ? `අද: ${summary?.completedMissions?.completedToday ?? completedMissions?.completedToday ?? 0} | මෙම මස: ${summary?.completedMissions?.completedThisMonth ?? completedMissions?.completedThisMonth ?? 0}`
-              : `Today: ${summary?.completedMissions?.completedToday ?? completedMissions?.completedToday ?? 0} | Month: ${summary?.completedMissions?.completedThisMonth ?? completedMissions?.completedThisMonth ?? 0}`
-          }
-          trend={{
-            value: `+${summary?.completedMissions?.growthPercentage ?? completedMissions?.monthOverMonthGrowthPercentage ?? 0}% ${isSinhala ? "මාසික" : "MoM"}`,
-            isPositive: (summary?.completedMissions?.growthPercentage ?? 0) >= 0,
-          }}
-        />
+      <StatStrip
+        isLoading={revenue.isLoading || completed.isLoading}
+        items={[
+          {
+            label: t("Received this month", "මෙම මාසයේ ලැබුණු මුදල"),
+            value: revenue.data ? money(revenue.data.revenueThisMonth) : "–",
+            ...growthNote(revenue.data?.monthOverMonthGrowthPercentage),
+          },
+          {
+            label: t("Completed this month", "මෙම මාසයේ නිම කළ"),
+            value: completed.data?.completedThisMonth ?? "–",
+            ...growthNote(completed.data?.monthOverMonthGrowthPercentage),
+          },
+          {
+            label: t("Average per job", "රැකියාවක සාමාන්‍යය"),
+            value: revenue.data
+              ? money(Math.round(revenue.data.averageRevenuePerMission || 0))
+              : "–",
+          },
+          {
+            label: t("Completion rate", "නිම කිරීමේ අනුපාතය"),
+            value: completed.data ? `${completed.data.completionRatePercentage}%` : "–",
+          },
+        ]}
+      />
 
-        {/* Total Revenue Card */}
-        <MetricCard
-          title={isSinhala ? "මුළු ආදායම" : "Total Revenue"}
-          value={isLoading ? "..." : revenueTotalVal}
-          footer={
-            isSinhala
-              ? `මෙම මස: ${currencyStr} ${revenueThisMonthVal}`
-              : `This Month: ${currencyStr} ${revenueThisMonthVal}`
-          }
-          trend={{
-            value: `+${summary?.revenue?.growthPercentage ?? revenue?.monthOverMonthGrowthPercentage ?? 0}% ${isSinhala ? "පෙර මසට සාපේක්ෂව" : "vs last mo"}`,
-            isPositive: (summary?.revenue?.growthPercentage ?? 0) >= 0,
-          }}
-        />
-
-        {/* Pilot Fleet Performance Card */}
-        <MetricCard
-          title={isSinhala ? "නියමු කාර්යසාධනය" : "Pilot Performance"}
-          value={
-            isLoading
-              ? "..."
-              : summary?.pilotPerformance?.formatted ||
-                `${pilotPerformance?.fleetAverageRating || 5.0} ${isSinhala ? "සාමාන්‍ය" : "avg"}`
-          }
-          footer={
-            isSinhala
-              ? `සක්‍රීය ${summary?.pilotPerformance?.activePilots ?? pilotPerformance?.activePilots ?? 0} / මුළු ${summary?.pilotPerformance?.totalPilots ?? pilotPerformance?.totalPilots ?? 0} නියමුවන්`
-              : `${summary?.pilotPerformance?.activePilots ?? pilotPerformance?.activePilots ?? 0} active / ${summary?.pilotPerformance?.totalPilots ?? pilotPerformance?.totalPilots ?? 0} pilots`
-          }
-          trend={{
-            value: `${pilotPerformance?.totalFleetFlightHours ?? 0} ${isSinhala ? "පියාසර පැය" : "flight hrs"}`,
-            isPositive: true,
-          }}
-        />
-
-        {/* Farmer Growth Rate Card */}
-        <MetricCard
-          title={isSinhala ? "ගොවි වර්ධනය" : "Farmer Growth"}
-          value={
-            isLoading
-              ? "..."
-              : summary?.farmerGrowth?.formatted || `+${farmerGrowth?.growthPercentage ?? 100}%`
-          }
-          footer={
-            isSinhala
-              ? `මුළු: ${summary?.farmerGrowth?.totalFarmers ?? farmerGrowth?.totalFarmers ?? 0} ලියාපදිංචි`
-              : `Total: ${summary?.farmerGrowth?.totalFarmers ?? farmerGrowth?.totalFarmers ?? 0} registered`
-          }
-          trend={{
-            value: `+${summary?.farmerGrowth?.newFarmersThisMonth ?? farmerGrowth?.newFarmersThisMonth ?? 0} ${isSinhala ? "මෙම මස නව" : "new this mo"}`,
-            isPositive: (summary?.farmerGrowth?.newFarmersThisMonth ?? 0) > 0,
-          }}
-        />
-      </div>
-
-      {/* 2. Operational Highlights Strip */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* Top Performer Card */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              {isSinhala ? "ප්‍රමුඛතම නියමුවා" : "Top Fleet Pilot"}
-            </span>
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80">
-              {isSinhala ? "ප්‍රමුඛ" : "LEADER"}
-            </span>
-          </div>
-
-          <div className="mt-3">
-            {/* Person name preserved raw */}
-            <h4 className="text-2xl font-bold font-display text-slate-900">
-              {pilotPerformance?.topPerformingPilot?.fullName || (isSinhala ? "නියමු නායකයා" : "Fleet Leader")}
-            </h4>
-            <div className="flex items-center gap-2.5 mt-1 text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1 text-amber-600 font-semibold font-mono">
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                {pilotPerformance?.topPerformingPilot?.ratings ?? "5.0"} {isSinhala ? "ඇගයුම" : "rating"}
-              </span>
-              <span>•</span>
-              <span className="text-emerald-700 font-medium">
-                {pilotPerformance?.topPerformingPilot?.completedMissions ?? 0} {isSinhala ? "මෙහෙයුම් සම්පූර්ණයි" : "missions completed"}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Mission Fulfillment Rate */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              {isSinhala ? "මෙහෙයුම් සාර්ථකත්ව අනුපාතය" : "Mission Completion Rate"}
-            </span>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-slate-900 font-display">
-              {completedMissions?.completionRatePercentage ?? 100}%
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              {isSinhala
-                ? `මුළු මෙහෙයුම් ${completedMissions?.totalCompletedMissions ?? summary?.completedMissions?.value ?? 0} ක කිසිදු පියාසර දෝෂයක් වාර්තා වී නොමැත.`
-                : `Zero flight anomalies reported across ${completedMissions?.totalCompletedMissions ?? summary?.completedMissions?.value ?? 0} total missions.`}
-            </p>
-          </div>
-        </div>
-
-        {/* Agricultural Coverage */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              {isSinhala ? "සක්‍රීය ක්ෂේත්‍ර ආවරණය" : "Active Field Coverage"}
-            </span>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl font-bold text-slate-900 font-display">
-              {farmerGrowth?.totalFieldsRegistered ?? 0} {isSinhala ? "ලියාපදිංචි ක්ෂේත්‍ර" : "Registered Fields"}
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              {isSinhala
-                ? `නිරවද්‍ය පොහොර බෙදාහැරීම් සිතියම් ලබා ගන්නා සක්‍රීය ගොවිපළවල් ${farmerGrowth?.activeFarmersWithFields ?? 0} කි.`
-                : `${farmerGrowth?.activeFarmersWithFields ?? 0} active client farms receiving precision prescription maps.`}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Interactive Charts Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Missions Completed Bar Chart */}
-        <BarChart
-          title={isSinhala ? "මාසික ප්‍රවණතා — සම්පූර්ණ කළ මෙහෙයුම්" : "Monthly Trends — Missions Completed"}
-          data={barChartData}
-        />
-
-        {/* Revenue Trend SVG Line Chart */}
-        <div className="relative">
-          <LineChart
-            title={isSinhala ? "ආදායම් සහ කොමිස් වර්ධනය" : "Revenue & Commission Growth"}
-            points={lineChartPoints}
-          />
-          {/* Revenue split footer summary */}
-          {revenue && (
-            <div className="mt-3 grid grid-cols-2 gap-2 text-center text-xs">
-              <div className="bg-slate-50 border border-slate-100 rounded-xl p-2.5">
-                <span className="text-slate-400 block text-[10px] uppercase">
-                  {isSinhala ? "සමාගම් කොමිස්" : "Company Commission"}
-                </span>
-                <span className="font-semibold text-slate-800 font-mono">
-                  {currencyStr} {formatNum(revenue.companyCommission)}
-                </span>
-              </div>
-              <div className="bg-slate-50 border border-slate-100 rounded-xl p-2.5">
-                <span className="text-slate-400 block text-[10px] uppercase">
-                  {isSinhala ? "නියමු ඉපැයීම්" : "Pilot Earnings"}
-                </span>
-                <span className="font-semibold text-emerald-700 font-mono">
-                  {currencyStr} {formatNum(revenue.pilotEarnings)}
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 4. Pilot Performance Table with Server-Side Sorting & Pagination */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-6 md:p-8 shadow-xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h3 className="text-xl font-bold text-slate-900 font-display">
-              {isSinhala ? "නියමු කාර්යසාධන ශ්‍රේණිගත කිරීම" : "Pilot Performance Leaderboard"}
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {isSinhala
-                ? "සජීවී පියාසර දත්ත, මෙහෙයුම් ගණන, පියාසර පැය සහ නියමු ඇගයුම්."
-                : "Live flight telemetry, mission counts, flight hours, and operator ratings."}
-            </p>
-          </div>
-
-          {/* Search & Limit Selector */}
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={isSinhala ? "නියමුවාගේ නම සොයන්න..." : "Search pilot name..."}
-                className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-emerald-500 w-44 md:w-56"
+      <div className="grid lg:grid-cols-2 gap-5 lg:gap-6">
+        {[
+          { title: jobsTitle, data: countByMonth, format: String, tick: String },
+          {
+            title: valueTitle,
+            data: valueByMonth,
+            format: (v: number) => money(v),
+            tick: formatCompact,
+          },
+        ].map((chart) => (
+          <Panel key={chart.title} title={chart.title}>
+            {jobs.isLoading ? (
+              <Skeleton className="h-[228px] w-full" />
+            ) : (
+              <ColumnChart
+                title={chart.title}
+                data={chart.data}
+                format={chart.format}
+                formatTick={chart.tick}
+                emptyText={jobs.isError ? "–" : none}
               />
-            </div>
+            )}
+          </Panel>
+        ))}
+      </div>
+      {isPartial && (
+        <p className="!mt-2 text-[13px] text-slate-500">
+          {t(
+            `Charts use the latest ${jobs.data?.requests.length} of ${jobs.data?.pagination.total} completed jobs.`,
+            `ප්‍රස්ථාර සඳහා නවතම රැකියා ${jobs.data?.requests.length} භාවිත කර ඇත.`,
+          )}
+        </p>
+      )}
 
-            <select
-              value={limit}
-              onChange={(e) => {
-                setLimit(Number(e.target.value));
+      {total > 0 && (
+        <Panel
+          title={t("Where the revenue went", "ආදායම බෙදී ගිය ආකාරය")}
+          aside={<span className="text-sm text-slate-700 tabular-nums">{money(total)}</span>}
+        >
+          <div className="flex gap-0.5 h-4" aria-hidden="true">
+            <div className="bg-emerald-600 rounded-l" style={{ width: `${pilotShare}%` }} />
+            <div className="bg-(--st-assigned) rounded-r flex-1" />
+          </div>
+          <div className="mt-2.5 flex flex-wrap justify-between gap-x-8 gap-y-1 text-sm">
+            <Share
+              color="bg-emerald-600"
+              label={t("Pilots", "නියමුවන්")}
+              value={revenue.data?.pilotEarnings ?? 0}
+              percent={pilotShare}
+            />
+            <Share
+              color="bg-(--st-assigned)"
+              label={t("Company", "සමාගම")}
+              value={revenue.data?.companyCommission ?? 0}
+              percent={100 - pilotShare}
+            />
+          </div>
+        </Panel>
+      )}
+
+      <Panel
+        flush
+        title={dict.admin.tabs.pilots}
+        aside={
+          <div className="flex gap-2">
+            <SearchInput
+              value={search}
+              onChange={(v) => {
+                setSearch(v);
                 setPage(1);
               }}
-              className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 cursor-pointer"
-            >
-              <option value={5}>5 / {isSinhala ? "පිටුවකට" : "page"}</option>
-              <option value={10}>10 / {isSinhala ? "පිටුවකට" : "page"}</option>
-              <option value={20}>20 / {isSinhala ? "පිටුවකට" : "page"}</option>
-            </select>
+              placeholder={t("Find a pilot", "නියමුවෙකු සොයන්න")}
+              className="w-44"
+            />
+            <Button busy={isExporting} disabled={pilots.length === 0} onClick={exportCsv}>
+              CSV
+            </Button>
           </div>
-        </div>
-
-        {/* Table Content */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[760px]">
-            <thead>
-              <tr className="border-b border-slate-100 text-slate-400 text-xs font-medium">
-                <th
-                  onClick={() => handleSort("pilotName")}
-                  className="pb-3 pl-2 cursor-pointer hover:text-slate-700 transition-colors"
-                >
-                  <div className="flex items-center gap-1">
-                    <span>{isSinhala ? "නියමුවා" : "Pilot Operator"}</span>
-                    <ArrowUpDown className="w-3 h-3" />
-                  </div>
-                </th>
-                <th className="pb-3">{isSinhala ? "තත්ත්වය" : "Status"}</th>
-                <th
-                  onClick={() => handleSort("completedMissions")}
-                  className="pb-3 cursor-pointer hover:text-slate-700 transition-colors"
-                >
-                  <div className="flex items-center gap-1">
-                    <span>{isSinhala ? "මෙහෙයුම්" : "Missions"}</span>
-                    <ArrowUpDown className="w-3 h-3 text-emerald-600" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort("averageRatings")}
-                  className="pb-3 cursor-pointer hover:text-slate-700 transition-colors"
-                >
-                  <div className="flex items-center gap-1">
-                    <span>{isSinhala ? "සාමාන්‍ය ඇගයුම" : "Avg Rating"}</span>
-                    <ArrowUpDown className="w-3 h-3" />
-                  </div>
-                </th>
-                <th
-                  onClick={() => handleSort("flightHours")}
-                  className="pb-3 cursor-pointer hover:text-slate-700 transition-colors"
-                >
-                  <div className="flex items-center gap-1">
-                    <span>{isSinhala ? "පියාසර පැය" : "Flight Hours"}</span>
-                    <ArrowUpDown className="w-3 h-3" />
-                  </div>
-                </th>
-                <th className="pb-3">{isSinhala ? "බලපත්‍රය" : "License"}</th>
-                <th
-                  onClick={() => handleSort("totalEarnings")}
-                  className="pb-3 cursor-pointer hover:text-slate-700 transition-colors"
-                >
-                  <div className="flex items-center gap-1">
-                    <span>{isSinhala ? "ඉපැයීම්" : "Earnings"}</span>
-                    <ArrowUpDown className="w-3 h-3" />
-                  </div>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100/70 text-sm">
-              {isTableLoading ? (
+        }
+      >
+        {!table.isLoading && pilots.length === 0 ? (
+          !table.isError && <EmptyState title={dict.admin.pilots.noPilots} />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="data-table min-w-[720px]" aria-busy={table.isFetching}>
+              <thead>
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-xs text-slate-400">
-                    <RefreshCw className="w-4 h-4 animate-spin inline-block mr-2 text-emerald-500" />
-                    {isSinhala ? "නියමු දත්ත පූරණය වෙමින්..." : "Loading pilot leaderboard..."}
-                  </td>
+                  <th>{dict.admin.requests.pilot}</th>
+                  <th>{dict.common.status}</th>
+                  {columns.map((c) => {
+                    const isActive = sort.by === c.id;
+                    return (
+                      <th
+                        key={c.id}
+                        className="!text-right"
+                        aria-sort={
+                          isActive ? (sort.order === "asc" ? "ascending" : "descending") : "none"
+                        }
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSort({
+                              by: c.id,
+                              order: isActive && sort.order === "desc" ? "asc" : "desc",
+                            });
+                            setPage(1);
+                          }}
+                          className={`inline-flex items-center gap-1 hover:text-slate-900 ${isActive ? "text-slate-900" : ""}`}
+                        >
+                          {isActive &&
+                            (sort.order === "asc" ? (
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            ))}
+                          {c.label}
+                        </button>
+                      </th>
+                    );
+                  })}
+                  <th className="!text-right">{t("Earned", "ඉපැයීම්")}</th>
                 </tr>
-              ) : pilots.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-xs text-slate-400">
-                    {isSinhala ? "සෙවුමට ගැළපෙන නියමු වාර්තා හමු නොවීය." : "No pilot records found matching query."}
-                  </td>
-                </tr>
-              ) : (
-                pilots.map((p) => (
-                  <tr key={p.pilotId} className="hover:bg-slate-50/40 transition-colors">
-                    {/* Pilot Info - Person name kept raw */}
-                    <td className="py-4 pl-2">
-                      <div>
-                        <span className="text-slate-900 font-medium block">{p.pilotName}</span>
-                        <span className="text-xs text-slate-400 font-mono block">{p.email}</span>
-                      </div>
-                    </td>
-
-                    {/* Status Badge */}
-                    <td className="py-4">
-                      <StatusBadge status={p.status} />
-                    </td>
-
-                    {/* Missions count */}
-                    <td className="py-4 text-slate-700 font-semibold font-mono">
-                      {p.missions?.completedMissions ?? 0}
-                    </td>
-
-                    {/* Rating */}
-                    <td className="py-4 text-slate-700">
-                      <span className="inline-flex items-center gap-1 bg-amber-50 px-2 py-0.5 rounded-md text-amber-800 text-xs font-semibold border border-amber-200">
-                        {formatRating(p.averageRatings)}
-                        <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
-                      </span>
-                    </td>
-
-                    {/* Flight Hours */}
-                    <td className="py-4 text-slate-600 font-mono text-xs">
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-slate-400" />
-                        {p.flightHours} {isSinhala ? "පැය" : "hrs"}
-                      </span>
-                    </td>
-
-                    {/* License */}
-                    <td className="py-4 text-slate-500 font-mono text-xs">
-                      {p.licenceNumber || "DP-CAASL"}
-                    </td>
-
-                    {/* Earnings */}
-                    <td className="py-4 text-slate-800 font-mono font-medium text-xs">
-                      {currencyStr} {formatNum(p.totalEarnings)}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination Bar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-slate-100 text-xs text-slate-500">
-          <div>
-            {isSinhala ? (
-              <>
-                ලියාපදිංචි නියමුවන් <span className="font-semibold text-slate-700">{pagination?.total ?? pilots.length}</span> න්{" "}
-                <span className="font-semibold text-slate-700">{pilots.length}</span> ක් පෙන්වයි
-              </>
-            ) : (
-              <>
-                Showing <span className="font-semibold text-slate-700">{pilots.length}</span> of{" "}
-                <span className="font-semibold text-slate-700">
-                  {pagination?.total ?? pilots.length}
-                </span>{" "}
-                registered pilots
-              </>
-            )}
+              </thead>
+              <tbody>
+                {table.isLoading ? (
+                  <SkeletonRows rows={6} cols={6} />
+                ) : (
+                  pilots.map((p) => (
+                    <tr
+                      key={p.pilotId}
+                      className="is-link"
+                      onClick={() => onOpen("pilots", p.pilotId)}
+                    >
+                      <td>
+                        <button
+                          type="button"
+                          className="text-left font-medium text-slate-900 hover:underline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpen("pilots", p.pilotId);
+                          }}
+                        >
+                          {p.pilotName}
+                        </button>
+                      </td>
+                      <td>
+                        <StatusBadge status={p.status} />
+                      </td>
+                      <td className="!text-right">{p.missions?.completedMissions ?? 0}</td>
+                      <td className="!text-right">
+                        {Number(p.averageRatings) > 0 ? Number(p.averageRatings).toFixed(1) : "–"}
+                      </td>
+                      <td className="!text-right">{p.flightHours}</td>
+                      <td className="!text-right">{money(p.totalEarnings)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPage(page - 1)}
-              disabled={!pagination?.hasPrevPage || isTableLoading}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition-colors inline-flex items-center gap-1 cursor-pointer"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              <span>{isSinhala ? "පෙර" : "Previous"}</span>
-            </button>
-            <span className="px-3 py-1 font-mono text-slate-700 bg-slate-100 rounded-md">
-              {isSinhala
-                ? `පිටුව ${pagination?.page ?? page} / ${pagination?.totalPages || 1}`
-                : `Page ${pagination?.page ?? page} of ${pagination?.totalPages || 1}`}
-            </span>
-            <button
-              type="button"
-              onClick={() => setPage(page + 1)}
-              disabled={!pagination?.hasNextPage || isTableLoading}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition-colors inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span>{isSinhala ? "මීළඟ" : "Next"}</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 5. Bottom Download & Export Action Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-200/80">
-        <div className="flex items-center gap-2 text-xs text-slate-500">
-          <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-          <span>
-            {isSinhala
-              ? "කළමනාකරණ වාර්තා සහ CAASL අනුකූලතාව සඳහා දත්ත එක්ස්පෝට් කරන්න."
-              : "Export analytics dataset for management reports & CAASL compliance."}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={exportToCSV}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 rounded-xl text-xs font-medium shadow-2xs transition-colors cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-emerald-600" />
-            <span>{isSinhala ? "CSV ලෙස ලබාගන්න" : "Export to CSV"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-white" />
-            <span>{isSinhala ? "වාර්තාව මුද්‍රණය (PDF)" : "Print Report (PDF)"}</span>
-          </button>
-        </div>
-      </div>
+        )}
+        <Pagination
+          page={page}
+          limit={limit}
+          total={table.data?.pagination?.total ?? 0}
+          totalPages={table.data?.pagination?.totalPages ?? 1}
+          onPageChange={setPage}
+        />
+      </Panel>
+      <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
+  );
+}
+
+interface ShareProps {
+  color: string;
+  label: string;
+  value: number;
+  percent: number;
+}
+
+function Share({ color, label, value, percent }: ShareProps) {
+  const { money } = useMoney();
+  return (
+    <span className="flex items-center gap-2 text-slate-700">
+      <span className={`w-2.5 h-2.5 rounded-sm ${color}`} />
+      {label}
+      <span className="font-medium text-slate-900 tabular-nums">{money(value)}</span>
+      <span className="text-slate-500 tabular-nums">{percent}%</span>
+    </span>
   );
 }
 

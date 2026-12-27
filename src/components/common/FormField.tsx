@@ -1,70 +1,61 @@
-import { memo, type ReactNode } from "react";
+import { SlidingPill } from "./SlidingPill";
+import { type ReactNode } from "react";
 
 export interface FormFieldProps {
-  label: string;
-  value?: string | number;
-  onChange?: (value: string) => void;
-  type?: string;
-  placeholder?: string;
-  disabled?: boolean;
-  error?: string;
-  helperText?: string;
-  hint?: string;
-  className?: string;
+  label: ReactNode;
   required?: boolean;
-  children?: ReactNode;
+  hint?: ReactNode;
+  className?: string;
+  /** The control. It is wrapped by the label, so no id is needed. */
+  children: ReactNode;
 }
 
-export const FormField = memo(function FormField({
+export function FormField({ label, required, hint, className = "", children }: FormFieldProps) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="block mb-1.5 text-[13px] font-medium text-slate-700">
+        {label}
+        {required && <span className="text-rose-700"> *</span>}
+      </span>
+      {children}
+      {hint && <span className="block mt-1 text-[13px] text-slate-500">{hint}</span>}
+    </label>
+  );
+}
+
+interface SegmentedProps<T extends string> {
+  label: string;
+  options: Array<{ id: T; label: ReactNode; note?: ReactNode }>;
+  value: T;
+  onChange: (value: T) => void;
+}
+
+/** One choice out of a few, shown side by side */
+export function Segmented<T extends string>({
   label,
+  options,
   value,
   onChange,
-  type = "text",
-  placeholder,
-  disabled = false,
-  error,
-  helperText,
-  hint,
-  className = "",
-  required = false,
-  children,
-}: FormFieldProps) {
-  const displayHint = helperText || hint;
-
+}: SegmentedProps<T>) {
   return (
-    <div className={`space-y-1.5 font-sans ${className}`}>
-      <label className="text-xs text-slate-500 font-normal block">
-        {label}
-        {required && <span className="text-rose-500 ml-0.5">*</span>}
-      </label>
-
-      {children ? (
-        children
-      ) : (
-        <input
-          type={type}
-          value={value ?? ""}
-          onChange={(e) => onChange?.(e.target.value)}
-          disabled={disabled}
-          placeholder={placeholder}
-          required={required}
-          className={`w-full border rounded-lg p-2.5 text-xs font-normal transition-colors focus:outline-hidden ${
-            disabled
-              ? "bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed"
-              : error
-                ? "bg-white border-rose-300 text-slate-800 focus:border-rose-500 focus:ring-1 focus:ring-rose-200"
-                : "bg-white border-slate-200 text-slate-800 focus:border-slate-400"
+    <div role="radiogroup" aria-label={label} className="relative flex p-1 rounded-xl bg-slate-100">
+      <SlidingPill className="rounded-[9px] bg-white shadow-sm" />
+      {options.map((opt) => (
+        <button
+          key={opt.id}
+          type="button"
+          role="radio"
+          aria-checked={value === opt.id}
+          data-active={value === opt.id}
+          onClick={() => onChange(opt.id)}
+          className={`relative flex-1 min-h-[34px] px-2 py-1 rounded-[9px] text-sm font-medium transition-colors ${
+            value === opt.id ? "text-slate-900" : "text-slate-500 hover:text-slate-900"
           }`}
-        />
-      )}
-
-      {error ? (
-        <p className="text-[10px] text-rose-500 font-normal">{error}</p>
-      ) : displayHint ? (
-        <p className="text-[10px] text-slate-400 font-normal">{displayHint}</p>
-      ) : null}
+        >
+          {opt.label}
+          {opt.note && <span className="ml-1 font-normal text-slate-500">{opt.note}</span>}
+        </button>
+      ))}
     </div>
   );
-});
-
-export default FormField;
+}
