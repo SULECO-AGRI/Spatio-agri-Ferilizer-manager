@@ -7,6 +7,7 @@ export interface ApiVraMap {
   fileName?: string;
   fileUrl?: string;
   fileSize?: number;
+  deliveryType?: "FILE" | "LINK" | string;
   adminNotes?: string;
   pilotNote?: string;
 }

@@ -237,14 +237,16 @@ export const requestApi = baseApi.injectEndpoints({
       ],
     }),
 
-        uploadVraMap: builder.mutation<
+    uploadVraMap: builder.mutation<
       any,
       {
         requestId: number;
         missionId: number;
-        fileName: string;
+        fileName?: string;
         fileType?: string;
         fileData?: string;
+        fileUrl?: string;
+        deliveryType?: "FILE" | "LINK";
         adminNotes?: string;
       }
     >({
